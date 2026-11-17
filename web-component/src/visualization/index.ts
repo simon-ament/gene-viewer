@@ -25,8 +25,10 @@ import {
 import { RegionMap } from './constants.js';
 import { drawHeader, drawFooter } from './legend.js';
 import { updateLocationIndicator } from './location-indicator.js';
+import { MouseDragEvent } from './events.js';
 
 export type VisualizationContext = {
+  container: HTMLElement;
   svg: d3.Selection<SVGElement, unknown, null, unknown>;
   plot: d3.Selection<SVGGElement, unknown, null, unknown>;
   probesGroup: d3.Selection<SVGGElement, unknown, null, unknown>;
@@ -68,17 +70,17 @@ const PADDING_BOTTOM = 50;
 /**
  * Creates the D3 visualization context by creating the necessary SVG elements and groups.
  *
- * @param el The container element for the visualization.
+ * @param container The container element for the visualization.
  * @param gene The gene data containing regions and probes to be visualized.
  */
 const createContext = (
-  el: HTMLElement,
+  container: HTMLElement,
   gene: Gene,
   parallelProbesets: number,
   scaleFactor: number,
   regionMap: RegionMap,
 ): VisualizationContext => {
-  const svg = d3.select(el).select('svg') as d3.Selection<
+  const svg = d3.select(container).select('svg') as d3.Selection<
     SVGElement,
     unknown,
     null,
@@ -116,7 +118,10 @@ const createContext = (
   const baseGroup = plot.append('g').attr('class', 'reference-bases');
   const headerGroup = svg.append('g').attr('class', 'header');
   const footerGroup = svg.append('g').attr('class', 'footer');
-  const tooltip = d3.select(el).append('div').attr('id', 'region-tooltip');
+  const tooltip = d3
+    .select(container)
+    .append('div')
+    .attr('id', 'region-tooltip');
 
   const zoomBehavior = d3.zoom() as d3.ZoomBehavior<SVGGElement, unknown>;
   const xScale = d3.scaleLinear();
@@ -128,6 +133,7 @@ const createContext = (
   positionLabelGroup.append('text');
 
   return {
+    container,
     svg,
     plot,
     probesGroup,
@@ -291,18 +297,17 @@ const setupElements = (context: VisualizationContext, gene: Gene) => {
           .html(regionTooltipHTML(d, transcriptName, context))
           .style('opacity', 1);
       })
-      .on('mousemove mousemove-forwarded', event => {
-        const xPos =
-          event instanceof MouseEvent ? event.pageX : event.detail.pageX;
-        const yPos =
-          event instanceof MouseEvent ? event.pageY : event.detail.pageY;
+      .on('mousemove mousedrag', event => {
+        const [xPos, yPos] = d3.pointer(event, context.container);
         context.tooltip
-          /* TODO: incorrect in Jupyter */
-          .style('left', xPos > window.innerWidth / 2 ? '' : `${xPos + 20}px`)
+          .style(
+            'left',
+            xPos > context.container.clientWidth / 2 ? '' : `${xPos + 20}px`,
+          )
           .style(
             'right',
-            xPos > window.innerWidth / 2
-              ? `${window.innerWidth - xPos + 10}px`
+            xPos > context.container.clientWidth / 2
+              ? `${context.container.clientWidth - xPos + 10}px`
               : '',
           )
           .style('top', `${yPos}px`)
@@ -368,11 +373,8 @@ const setupElements = (context: VisualizationContext, gene: Gene) => {
             .html(transcriptTooltipHTML(d, gene.probes))
             .style('opacity', 1);
         })
-        .on('mousemove mousemove-forwarded', event => {
-          const xPos =
-            event instanceof MouseEvent ? event.pageX : event.detail.pageX;
-          const yPos =
-            event instanceof MouseEvent ? event.pageY : event.detail.pageY;
+        .on('mousemove mousedrag', event => {
+          const [xPos, yPos] = d3.pointer(event, context.container);
           context.tooltip
             .style('left', `${xPos + 20}px`)
             .style('top', `${yPos}px`)
@@ -434,17 +436,17 @@ const setupElements = (context: VisualizationContext, gene: Gene) => {
           .html(featureTooltipHTML(d, trackName))
           .style('opacity', 1);
       })
-      .on('mousemove mousemove-forwarded', event => {
-        const xPos =
-          event instanceof MouseEvent ? event.pageX : event.detail.pageX;
-        const yPos =
-          event instanceof MouseEvent ? event.pageY : event.detail.pageY;
+      .on('mousemove mousedrag', event => {
+        const [xPos, yPos] = d3.pointer(event, context.container);
         context.tooltip
-          .style('left', xPos > window.innerWidth / 2 ? '' : `${xPos + 20}px`)
+          .style(
+            'left',
+            xPos > context.container.clientWidth / 2 ? '' : `${xPos + 20}px`,
+          )
           .style(
             'right',
-            xPos > window.innerWidth / 2
-              ? `${window.innerWidth - xPos + 10}px`
+            xPos > context.container.clientWidth / 2
+              ? `${context.container.clientWidth - xPos + 10}px`
               : '',
           )
           .style('top', `${yPos}px`)
@@ -543,11 +545,8 @@ const zoomed = (
           event.sourceEvent.clientX,
           event.sourceEvent.clientY,
         );
-        const mouseMoveEvent = new CustomEvent('mousemove-forwarded', {
-          detail: {
-            pageX: event.sourceEvent.pageX,
-            pageY: event.sourceEvent.pageY,
-          },
+        const mouseMoveEvent = new MouseDragEvent({
+          sourceEvent: event.sourceEvent,
           bubbles: true,
         });
         hoveredElement?.dispatchEvent(mouseMoveEvent);
@@ -941,20 +940,22 @@ class GeneViewerVisualization {
           .html(probeTooltipHTML(d, this.gene.regions))
           .style('opacity', 1);
       })
-      .on('mousemove mousemove-forwarded', event => {
-        const xPos =
-          event instanceof MouseEvent ? event.pageX : event.detail.pageX;
-        const yPos =
-          event instanceof MouseEvent ? event.pageY : event.detail.pageY;
+      .on('mousemove mousedrag', event => {
+        const [xPos, yPos] = d3.pointer(event, this.context.container);
         this.context.tooltip
-          .style('left', xPos > window.innerWidth / 2 ? '' : `${xPos + 20}px`)
+          .style(
+            'left',
+            xPos > this.context.container.clientWidth / 2
+              ? ''
+              : `${xPos + 20}px`,
+          )
           .style(
             'right',
-            xPos > window.innerWidth / 2
-              ? `${window.innerWidth - xPos + 10}px`
+            xPos > this.context.container.clientWidth / 2
+              ? `${this.context.container.clientWidth - xPos + 10}px`
               : '',
           )
-          .style('bottom', `${window.innerHeight - yPos}px`)
+          .style('bottom', `${this.context.container.clientHeight - yPos}px`)
           .style('top', ''); // reset top in case it was set before
       })
       .on('mouseleave', () => {

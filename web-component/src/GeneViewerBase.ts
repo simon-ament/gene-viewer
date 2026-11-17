@@ -21,10 +21,18 @@ export class GeneViewerBase extends LitElement {
       --background-color: var(--gene-viewer-background-color, #fff);
       --text-color: var(--gene-viewer-text-color, #000);
       --border-color: var(--gene-viewer-border-color, #888);
+      --controls-background-color: var(
+        --gene-viewer-controls-background-color,
+        var(--background-color)
+      );
 
       display: block;
       background-color: var(--background-color);
       color: var(--text-color);
+    }
+
+    article {
+      position: relative;
     }
 
     svg .select-none {
@@ -32,7 +40,7 @@ export class GeneViewerBase extends LitElement {
     }
 
     .export-button {
-      background-color: var(--background-color);
+      background-color: var(--controls-background-color);
       color: var(--text-color);
       border: 1px solid var(--border-color);
       cursor: pointer;
@@ -53,7 +61,7 @@ export class GeneViewerBase extends LitElement {
 
     .probeset-selectors select {
       border: 1px solid var(--border-color, #888);
-      background-color: var(--background-color, #fff);
+      background-color: var(--controls-background-color, #fff);
       color: var(--text-color, #000);
     }
 
@@ -87,7 +95,7 @@ export class GeneViewerBase extends LitElement {
 
     .controls-col button:hover {
       background-color: color(
-        from contrast-color(var(--background-color)) srgb r g b / 0.05
+        from contrast-color(var(--controls-background-color)) srgb r g b / 0.05
       );
     }
 

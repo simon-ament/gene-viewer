@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from datetime import datetime
 
 import zstandard as zstd
 
@@ -57,6 +58,22 @@ class GeneViewerServer:
                         )
                     ref_data = json.loads(ref_data)
                     gene_data[data_type] = ref_data
+                    with open(ref_dir_path / "_metadata.json", "r") as metadata_file:
+                        ref_metadata = json.load(metadata_file)
+                    ref_metadata["last_accessed"] = datetime.now().isoformat()
+                    with open(ref_dir_path / "_metadata.json", "w") as metadata_file:
+                        json.dump(ref_metadata, metadata_file)
+
+        # update last accessed timestamp in metadata
+        metadata_file_path = (
+            self.dir_path / "visualizations" / f"{viewer_id}" / "_metadata.json"
+        )
+        if metadata_file_path.exists():
+            with open(metadata_file_path, "r") as f:
+                metadata = json.load(f)
+            metadata["last_accessed"] = datetime.now().isoformat()
+            with open(metadata_file_path, "w") as f:
+                json.dump(metadata, f)
 
         if not gene_id:
             return {

@@ -6,7 +6,7 @@ from gene_viewer import GeneViewer
 # odt2: exon_exon_junction_annotation_source-NCBI_species-Homo_sapiens_annotation_release-110_genome_assemly-GRCh38
 
 if __name__ == "__main__":
-    viewer = GeneViewer("odt", "visualizations", genes_without_probes="visualize")
+    viewer = GeneViewer("odt", genes_without_probes="visualize")
     viewer.load_regions_ODTFasta(
         "data/exon_annotation_source-NCBI.fna",
     )
@@ -22,4 +22,4 @@ if __name__ == "__main__":
     # viewer.merge_exon_junctions()
     # viewer.fill_gaps_with_introns()
     # viewer.restrict_to_exon_sequences()
-    viewer.save()
+    viewer.save("visualizations")

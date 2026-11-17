@@ -85,6 +85,7 @@ Custom styling of the `<gene-viewer />` web component is possible via [CSS custo
 - `--gene-viewer-background-color`: The background color of the visualization inside your web application and when exported as an SVG.
 - `--gene-viewer-text-color`: The color of all text within the visualization.
 - `--gene-viewer-border-color`: The color of all borders within the visualization.
+- `--gene-viewer-controls-background-color`: The background color of the controls (buttons, dropdowns) within the visualization.
 
 ```css
 /* example.css */
@@ -92,5 +93,6 @@ gene-viewer {
     --gene-viewer-background-color: #d6f6c6;
     --gene-viewer-text-color: #000;
     --gene-viewer-border-color: #888;
+    --gene-viewer-controls-background-color: #fff;
 }
 ```
