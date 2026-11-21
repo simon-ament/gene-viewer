@@ -1,21 +1,21 @@
 ---
 title: Embedding Examples
-description: A reference page in my new Starlight docs site.
+description: Using the gene-viewer web component in plain HTML, React, Vue, and Svelte.
 tableOfContents: false
+sidebar:
+  order: 3
 ---
 
 import GeneViewer from '../../../components/GeneViewer.astro';
 
 import { Aside } from '@astrojs/starlight/components';
 import { Icon } from '@astrojs/starlight/components';
-import { Code } from '@astrojs/starlight/components';
 
 import GeneViewerVue from '../../../components/GeneViewerVue.vue';
-import vueCode from '../../../components/GeneViewerVue.vue?raw';
 import GeneViewerReact from '../../../components/GeneViewerReact.jsx';
-import reactCode from '../../../components/GeneViewerReact.jsx?raw';
 import GeneViewerSvelte from '../../../components/GeneViewerSvelte.svelte';
-import svelteCode from '../../../components/GeneViewerSvelte.svelte?raw';
+
+The examples below show how to embed a [`<gene-viewer />`](/web-component/gene-viewer) and call its methods once it is ready.
 
 ## Pure HTML Example
 
@@ -23,30 +23,113 @@ import svelteCode from '../../../components/GeneViewerSvelte.svelte?raw';
 
 ```html
 <gene-viewer
-    viewerServer="http://localhost:5000/api/visualization"
+    viewerServer="/api/visualization"
     viewerId="homo_sapiens"
+    parallelProbesets="2"
     scaleFactor="1.2"
 ></gene-viewer>
 
 <script type="module">
     import 'gene-viewer';
+
+    const geneViewer = document.querySelector('gene-viewer');
+
+    geneViewer.addEventListener('geneViewerReady', () => {
+        geneViewer.showGene('AARS1');
+    }, { once: true });
 </script>
+
+<style>
+    gene-viewer {
+        --gene-viewer-background-color: var(--bg-color);
+        --gene-viewer-text-color: var(--text-color);
+        --gene-viewer-border-color: var(--border-color);
+    }
+</style>
 ```
 
 ## JS Framework Examples
 
-As this page is built with [Astro](https://astro.build/), we can actually use multiple JS frameworks in the same page.
-The examples below indeed run using the specified framework using exactly the code shown below.
+As this page is built with [Astro](https://astro.build/), each demo below is rendered by the respective framework.
+Each example listens to the `probesSelected` event and lists the currently selected probes below the visualization. Click a probe or a probe set label to try it.
 
 ## <Icon name="seti:react" size="1.2em" class="header-icon" /> React
 
+In React, get the element through a `ref` and register the event listener in `useEffect`.
+
 <GeneViewerReact client:only="react" />
-<Code code={reactCode} lang="jsx" title="GeneViewerReact.jsx" />
+
+```jsx
+// GeneViewer.jsx
+import 'gene-viewer';
+import { useEffect, useRef, useState } from 'react';
+
+export default function GeneViewer() {
+    const geneViewerRef = useRef(null);
+    const [selectedProbeIds, setSelectedProbeIds] = useState([]);
+
+    useEffect(() => {
+        const geneViewer = geneViewerRef.current;
+        const onProbesSelected = (event) => setSelectedProbeIds(event.detail.newProbeIds);
+
+        geneViewer.addEventListener('probesSelected', onProbesSelected);
+        return () => geneViewer.removeEventListener('probesSelected', onProbesSelected);
+    }, []);
+
+    return (
+        <>
+            <gene-viewer
+                ref={geneViewerRef}
+                viewerServer="/api/visualization"
+                viewerId="homo_sapiens"
+                parallelProbesets="2"
+                scaleFactor="1.2"
+                style={{
+                    '--gene-viewer-background-color': 'var(--bg-color)',
+                    '--gene-viewer-text-color': 'var(--text-color)',
+                    '--gene-viewer-border-color': 'var(--border-color)',
+                }}
+            ></gene-viewer>
+            <pre><code>Selected probes: {selectedProbeIds.join(', ') || 'none'}</code></pre>
+        </>
+    );
+}
+```
 
 ## <Icon name="seti:vue" size="1.2em" class="header-icon" /> Vue
 
+In Vue, listen to the event with the usual `@` syntax.
+
 <GeneViewerVue client:only="vue" />
-<Code code={vueCode} lang="vue" title="GeneViewerVue.vue" />
+
+```vue
+<!-- GeneViewer.vue -->
+<script setup>
+import 'gene-viewer';
+import { ref } from 'vue';
+
+const selectedProbeIds = ref([]);
+</script>
+
+<template>
+    <gene-viewer
+        @probesSelected="selectedProbeIds = $event.detail.newProbeIds"
+        viewerServer="/api/visualization"
+        viewerId="homo_sapiens"
+        parallelProbesets="2"
+        scaleFactor="1.2"
+    ></gene-viewer>
+    <pre><code>Selected probes: {{ selectedProbeIds.join(', ') || 'none' }}</code></pre>
+</template>
+
+<style scoped>
+gene-viewer {
+    --gene-viewer-background-color: var(--bg-color);
+    --gene-viewer-text-color: var(--text-color);
+    --gene-viewer-border-color: var(--border-color);
+}
+</style>
+```
 
 <Aside type="tip">
 Don't forget to exclude the custom element from Vue component resolution. Follow the instruction in the [Vue docs](https://vuejs.org/guide/extras/web-components.html#using-custom-elements-in-vue).
@@ -54,5 +137,32 @@ Don't forget to exclude the custom element from Vue component resolution. Follow
 
 ## <Icon name="seti:svelte" size="1.2em" class="header-icon" /> Svelte
 
+Svelte supports custom elements directly. Event attributes are case-sensitive, so `onprobesSelected` listens to the `probesSelected` event.
+
 <GeneViewerSvelte client:only="svelte" />
-<Code code={svelteCode} lang="svelte" title="GeneViewerSvelte.svelte" />
+
+```svelte
+<!-- GeneViewer.svelte -->
+<script>
+    import 'gene-viewer';
+
+    let selectedProbeIds = $state([]);
+</script>
+
+<gene-viewer
+    onprobesSelected={(event) => (selectedProbeIds = event.detail.newProbeIds)}
+    viewerServer="/api/visualization"
+    viewerId="homo_sapiens"
+    parallelProbesets="2"
+    scaleFactor="1.2"
+></gene-viewer>
+<pre><code>Selected probes: {selectedProbeIds.join(', ') || 'none'}</code></pre>
+
+<style>
+    gene-viewer {
+        --gene-viewer-background-color: var(--bg-color);
+        --gene-viewer-text-color: var(--text-color);
+        --gene-viewer-border-color: var(--border-color);
+    }
+</style>
+```

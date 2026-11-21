@@ -59,7 +59,7 @@ class RegionsLoaderGTF(RegionsLoader):
             type = feature["feature"]
             if self._region_types and type not in self._region_types:
                 continue
-            start = int(feature["start"]) + 1  # 0-based -> 1-based start position
+            start = int(feature["start"]) # 1-based start position
             end = int(feature["end"])  # 1-based end position
             exon_number = _get_GTF_attribute(feature["attributes"], "exon_number")
             region = {

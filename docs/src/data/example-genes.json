@@ -2,13 +2,13 @@
     "AARS1": {
     "id": "AARS1",
     "source": "NCBI",
-    "species": "Homo_sapiens",
+    "species": "Homo Sapiens",
     "strand": "-",
     "seq_id": "chrom1",
     "start": "70252358",
     "end": "70270290",
     "probes": {
-        "Oligoset 1": [
+        "Set 1": [
             {
                 "id": "AARS1::12425",
                 "start": 70270263,
@@ -110,7 +110,7 @@
                 }
             }
         ],
-        "Oligoset 2": [
+        "Set 2": [
             {
                 "id": "AARS1::12425",
                 "start": 70270263,
@@ -212,7 +212,7 @@
                 }
             }
         ],
-        "Oligoset 3": [
+        "Set 3": [
             {
                 "id": "AARS1::12425",
                 "start": 70270263,

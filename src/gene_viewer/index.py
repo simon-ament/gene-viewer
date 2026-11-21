@@ -220,7 +220,7 @@ class GTFFileIndex(GeneAwareFileIndex):
                 continue
 
             feature_type = feature["feature"]
-            start = feature["start"] + 1  # 0-based -> 1-based start position
+            start = feature["start"] # 1-based start position
             end = feature["end"]
             strand = feature["strand"]
 

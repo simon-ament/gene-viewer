@@ -1,28 +1,33 @@
 <script>
-    import 'gene-viewer'
+    import 'gene-viewer';
+    import { onMount } from 'svelte';
+    import exampleGenes from '../data/example-genes.json';
 
-    function onReady(event) {
-        const { geneViewer } = event.detail;
-        geneViewer.showGene('GSDMD');
-    }
+    let geneViewer;
+    let selectedProbeIds = $state([]);
+
+    onMount(() => {
+        geneViewer.setGene(exampleGenes["AARS1"]);
+    });
 </script>
 
-<div class="viewer-shell">
-    <gene-viewer
-        on:geneViewerReady={onReady}
-        viewerServer="http://localhost:5000/visualization"
-        viewerId="human1"
+<div class="viewer-svelte">
+    <gene-viewer-custom
+        bind:this={geneViewer}
+        onprobesSelected={(event) => (selectedProbeIds = event.detail.newProbeIds)}
+        parallelProbesets="2"
         scaleFactor="1.2"
-    ></gene-viewer>
+    ></gene-viewer-custom>
 </div>
+<pre><code>Selected probes: {selectedProbeIds.join(', ') || 'none'}</code></pre>
 
 <style>
-    .viewer-shell {
+    .viewer-svelte {
         border: 1px solid var(--sl-color-gray-5);
         padding: 2rem;
     }
 
-    gene-viewer {
+    gene-viewer-custom {
         --gene-viewer-background-color: var(--sl-color-black);
         --gene-viewer-text-color: var(--sl-color-white);
         --gene-viewer-border-color: var(--sl-color-gray-5);

@@ -1,77 +1,152 @@
 ---
 title: GeneViewer
-description: A reference page in my new Starlight docs site.
+description: Load genomic data and turn it into gene visualizations.
+sidebar:
+  order: 1
 ---
 
-The `GeneViewer` class is the central interface for creating visualization descriptions in the specified [JSON format](/json/gene) to be provided to a [`<gene-viewer>`](/web-component/gene-viewer) web component.
+The `GeneViewer` class collects data on your genes from common file formats and turns it into one visualization per gene. These can be [plotted in Jupyter](#plotting-in-jupyter) or [saved](#saving-visualizations) as [JSON files](/json/gene) for the [`<gene-viewer />`](/web-component/gene-viewer) web component.
 
-In order to generate such JSON files, a `GeneViewer` has to load information on the genes of interest from various sources, such as Fasta, GTF, or BED files.
+A typical workflow has four steps:
 
+1. [Create](#creating-a-geneviewer) a `GeneViewer`.
+2. [Load data](#loading-data): regions, sequences, probes, and custom tracks.
+3. Optionally [process](#processing-data) the data.
+4. [Plot](#plotting-in-jupyter) or [save](#saving-visualizations) the result.
 
-## Initializing a `GeneViewer`
-
-When initializing a new `GeneViewer`, two arguments **must** be provided:
-
-1. `viewer_id: str`: The unique identifier of this `GeneViewer` instance. This can be used to later identify the generated JSON files, for example when requested by a [`<gene-viewer>`](/web-component/gene-viewer) component.
-2. `dir_path: str`: The directory to store generated files in. For a better overview, the `GeneViewer` will create subdirectories within the specified directory.
-
-The following arguments **can** be provided in addition:
-
-3. `genes_without_probes: "ignore" | "cache" | "visualize"`: Indicating how the `GeneViewer` should treat genes, that no [probes](/json/probes) were provided for. It can either ignore them, preemptively [cache](#creating-visualization-descriptions) them for future `GeneViewer`s to use, or simply create visualizations descriptions for them as well.
-4. `species`: The species the provided genes belong to.
-5. `source`: The source of the provided data / files.
+## Creating a `GeneViewer`
 
 ```py
-// example.py
+from gene_viewer import GeneViewer
+
 viewer = GeneViewer(
-    "df83316df83",
-    "content/visualizations",
-    genes_without_probes="visualize"
-    species="Homo Sapiens"
-    source="NCBI"
+    "homo_sapiens",
+    genes_without_probes="visualize",
+    species="Homo sapiens",
+    source="NCBI",
 )
 ```
 
+All arguments are optional:
 
-## Providing Data
+| Argument | Default | Description |
+| --- | --- | --- |
+| `viewer_id: str` | random ID | Name of this set of visualizations. The web component uses it to request genes, see [`viewerId`](/web-component/gene-viewer#properties). |
+| `gene_list: list[str]` | `None` | Only save these genes. Overrides `genes_without_probes`. |
+| `genes_without_probes` | `"ignore"` | What to do with genes that have no [probes](/json/probes) (see below). |
+| `species: str` | `None` | Species shown alongside the gene. |
+| `source: str` | `None` | Source of the data (e.g. an annotation release). |
 
-Visualizable data like genomic regions, sequences, probes, and custom tracks can be provided via so called **Loaders**. Loaders for the most common use cases are already build in, so you can call them directly on your just created `GeneViewer` instance.
+`genes_without_probes` takes one of three values:
 
-The following load methods are available directly on every `GeneViewer`:
+- `"ignore"`: Only genes with probes are saved.
+- `"cache"`: Only genes with probes are visualized, but all other genes are prepared and stored in the [cache](#saving-visualizations). Later `GeneViewer`s that use the same input files can then reuse them and save faster.
+- `"visualize"`: All genes are visualized.
 
-- `load_regions_GTF`: Loads genomic regions from a [GTF file](https://genome.ucsc.edu/FAQ/FAQformat.html#format4). Every feature entry must contain the `gene_id` and `transcript_id` attribute.
-    - Use the optional `region_types: list[str]` argument of the load function to restrict loading to specific region types.
-- `load_regions_ODTFasta`: Loads genomic regions from a Fasta file with headers in the [format used by the Oligo Designer Toolsuite](https://oligo-designer-toolsuite.readthedocs.io/en/latest/_getting_started/_tutorials/2-oligo-database.html#Input-Requirements-for-FASTA-Files). It is recommended that this file contain "gene" entries for all genes of interest, as otherwise the location of these genes has to be inferred from genomic regions like exons.
-    - Use the optional `region_types: list[str]` argument of the load function to restrict loading to specific region types.
-- `load_sequences_Fasta`: Loads sequences from a [Fasta](https://www.ncbi.nlm.nih.gov/genbank/fastaformat/) file. The locations of genes of interest are gathered from [regions loaders](/python/regions-loader), thus only the `SeqID` (first coherent string in every header) is mandatory.
-- `load_sequences_ODTFasta`: Loads genomic regions from a Fasta file with headers in the [format used by the Oligo Designer Toolsuite](https://oligo-designer-toolsuite.readthedocs.io/en/latest/_getting_started/_tutorials/2-oligo-database.html#Input-Requirements-for-FASTA-Files).
-    - Use the optional `region_types: list[str]` argument of the load function to restrict loading to specific region types.
-- `load_track_BED`: Loads a custom track from a [BED file](https://genome.ucsc.edu/FAQ/FAQformat.html#format1). Use the `track_name: str` argument to specify the name of the track. Track lines inside the file are ignored.
-    - Use the optional `opacity_from_score: bool` (default `False`) and `max_score: float` (default `1000.0`) arguments to determine every features opacity from its score filed.
-- `load_track_GTF`: Loads a custom track from a [GTF file](https://genome.ucsc.edu/FAQ/FAQformat.html#format4).
-    - Use the optional `opacity_from_score: bool` (default `False`) and `max_score: float` (default `1000.0`) arguments to determine every features opacity from its score field.
-- `add_probe`: Probes must be added sequentially as a `dict` in [`Probe`](/json/probes) format.
+`gene_list` and `genes_without_probes` only affect [saving](#saving-visualizations), not plotting.
 
-Custom loaders can be provided via the `add_regions_loader`, `add_sequences_loader`, and `add_track_loader` methods.
+## Loading data
 
-## Processing Data
+A gene visualization combines four kinds of data:
 
-Quite often, data available in standard genomic file formats is either too concise or too verbose for the actual purpose. Instead of having to filter or manipulate input data before loading it into a `GeneViewer` instance, every such instance provides the option of per-gene processing through built-in or [custom processors](/python/processor).
+- **Regions**: exons, introns, UTRs, etc., grouped by transcript. Regions also define **where each gene is located**, so at least one regions source is required.
+- **Sequences**: the reference DNA sequence, shown when zoomed in.
+- **Probes**: for example oligonucleotides, grouped into probe sets.
+- **Tracks**: any additional named rows of features, e.g. restriction sites or conservation scores.
 
-The following processors are available on every `GeneViewer` instance:
+All positions are 1-based and inclusive, like in GTF files and genome browsers.
 
-- `merge_exon_junctions`: The [Fasta format used by the Oligo Designer Toolsuite](https://oligo-designer-toolsuite.readthedocs.io/en/latest/_getting_started/_tutorials/2-oligo-database.html#Input-Requirements-for-FASTA-Files) commonly uses "exon_junction" regions, which only cover the outer ends of "exon" regions. This processor merges neighboring junctions with equal exon numbers into a single exon.
-- `fill_gaps_with_introns`: This processor fills gaps between exons with introns, which is primarily useful when only "exon" regions could be loaded.
-- `restrict_to_exon_sequences`: This processor filters all loaded sequences to only keep such sections, that overlap an exon. This can help reduce storage usage.
+The following methods are available on every `GeneViewer`. You can use several of them, for example two GTF files, and their data is combined.
 
-Custom processors can be provided via the `add_processor` method.
+### Regions
 
-## Creating Visualization Descriptions
+- `load_regions_GTF(gtf_file_path, region_types=["intron", "exon"], gene_id_attribute="gene_id")`: Loads regions from a [GTF file](https://genome.ucsc.edu/FAQ/FAQformat.html#format4). Each line must have a `transcript_id` attribute and a gene ID attribute (`gene_id` by default). Only lines whose feature type (3rd column) is in `region_types` are used.
+- `load_regions_ODTFasta(odt_fasta_file_path, region_types=["intron", "exon"])`: Loads regions from a Fasta file with headers in the [format used by the Oligo Designer Toolsuite](https://oligo-designer-toolsuite.readthedocs.io/en/latest/_getting_started/_tutorials/2-oligo-database.html#Input-Requirements-for-FASTA-Files) (ODT). Include `"gene"` entries if possible. Otherwise, gene locations are inferred from the other regions.
 
-The final purpose of every `GeneViewer` instance is the creation of [visualization descriptions](/json/gene) to be visualized using a [`<gene-viewer />` web component](/web-component/gene-viewer). There are two different methods available that create such JSON files.
+### Sequences
 
-The `save` method is the default way of creating visualization description JSON files. It uses a clever caching strategy to avoid storing duplicate information on disk, when multiple visualizations share one or more input files (e.g., a common annotation for "Homo sapiens"). This reduces run time and storage usage. The exact caching behavior can be defined using the `genes_without_probes` argument when [initializing the `GeneViewer`](#initializing-a-geneviewer).
+- `load_sequences_Fasta(fasta_file_path)`: Loads the sequence of each gene from a genome [Fasta file](https://www.ncbi.nlm.nih.gov/genbank/fastaformat/). The first word of each header must match the sequence ID (e.g. chromosome) used in the regions source.
+- `load_sequences_ODTFasta(odt_fasta_file_path, region_types=["intron", "exon"])`: Loads sequences from an ODT Fasta file. Only entries whose region type is in `region_types` are used.
 
-To enable this form of caching, the visualization description JSON files are split into multiple components that can be recombined by the [`GeneViewerServer`](/python/gene-viewer-server).
+### Probes
 
-If you are not planing to use the [`GeneViewerServer`](/python/gene-viewer-server), you should probably use the `save_raw` method instead. It does not perfom any caching and instead creates exactly one JSON file per gene, which can readily be consumed by every [`<gene-viewer />`](/web-component/gene-viewer) or [`<gene-viewer-raw />`](/web-component/gene-viewer-raw) component. If `genes_without_probes="cache"` was provided, it will be ignored.
+- `add_probe(gene_id, probeset_id, probe)`: Adds a single probe to a probe set of a gene. `probe` is a `dict` in the [probe format](/json/probes).
+
+```py
+viewer.add_probe("AARS1", "Probe set 1", {
+    "id": "AARS1::12425",
+    "start": 70270263,
+    "end": 70270290,
+    "transcript_ids": ["NM_001605.3"],
+    "locations": None,
+    "metadata": {"GC_content": "57.14"},
+})
+```
+
+### Tracks
+
+Each track has a `track_name` that is shown as its label. Loading several files with the same `track_name` merges them into one track.
+
+- `load_track_BED(bed_file_path, track_name, opacity_from_score=False, max_score=1000.0)`: Loads features from a [BED file](https://genome.ucsc.edu/FAQ/FAQformat.html#format1). Features are colored by their `itemRgb` column.
+- `load_track_GTF(gtf_file_path, track_name, feature_types=None, opacity_from_score=False, max_score=1000.0, gene_id_attribute="gene_id")`: Loads features from a GTF file. Use `feature_types` to keep only some feature types.
+
+With `opacity_from_score=True`, a feature's opacity is its score divided by `max_score`, so low-scoring features appear lighter.
+
+### Custom loaders
+
+Other file formats can be supported by writing your own loader and adding it with `add_regions_loader`, `add_sequences_loader`, or `add_track_loader(loader, track_name)`. See [RegionsLoader](/python/regions-loader), [SequencesLoader](/python/sequences-loader), and [TrackLoader](/python/track-loader).
+
+## Processing data
+
+Input files are often more detailed than needed, or not detailed enough. Processors modify the loaded data of each gene before it is visualized. They run in the order they were added.
+
+- `merge_exon_junctions()`: ODT Fasta files often contain `exonexonjunction` regions, which only cover the ends of two neighbouring exons. This merges junction pieces with the same exon number into one exon.
+- `fill_gaps_with_introns()`: Adds introns between the exons of each transcript. Useful when only exons were loaded.
+- `restrict_to_exon_sequences()`: Keeps only the parts of the sequence that overlap an exon. This reduces storage.
+
+```py
+viewer.load_regions_ODTFasta("data/regions.fna", region_types=["exon", "exonexonjunction"])
+viewer.merge_exon_junctions().fill_gaps_with_introns()
+```
+
+Custom processors can be added with `add_processor`, see [Processor](/python/processor).
+
+## Plotting in Jupyter
+
+```py
+viewer.plot("AARS1")
+```
+
+Shows a single gene in a Jupyter notebook, using the [`<gene-viewer-custom />`](/web-component/gene-viewer-custom) component. The component is embedded in the notebook output, so it works offline and in saved notebooks. Requires `ipython`.
+
+## Saving visualizations
+
+Both methods below write into a storage directory `dir` and return the folder of this viewer (`<dir>/visualizations/<viewer_id>`). Saving again with the same `viewer_id` replaces the previous visualizations.
+
+### `save(dir)`
+
+The default way of saving. Data from each loader and processor is compressed and stored in a shared **cache**. If several `GeneViewer`s use the same input files (for example the same human genome annotation), that data is stored only once and reused, which saves time and disk space. Cache entries are identified by the file contents and settings, so changed input files are detected automatically.
+
+Files saved this way must be served with a [`GeneViewerServer`](/python/gene-viewer-server), which puts the pieces back together.
+
+```text
+<dir>/
+├── visualizations/<viewer_id>/   one small JSON per gene, pointing into the caches
+├── regions_cache/
+├── sequences_cache/
+├── probes_cache/
+└── tracks_cache/
+```
+
+### `save_raw(dir)`
+
+Writes one complete [JSON file](/json/gene) per gene to `<dir>/visualizations/<viewer_id>/<gene_id>.json`, without caching. Use this if you want to serve or process the files yourself, e.g. as static files or with [`<gene-viewer-custom />`](/web-component/gene-viewer-custom). `genes_without_probes="cache"` behaves like `"ignore"` here.
+
+## Managing storage
+
+- `retention(dir, keep_period_days=30)`: Deletes visualizations and cache entries that have not been requested from the [`GeneViewerServer`](/python/gene-viewer-server) (or saved) for more than `keep_period_days` days.
+- `clear_storage(dir)`: Deletes all visualizations and cache entries in `dir`.
+
+## Reusing a `GeneViewer`
+
+A `GeneViewer` is either used for plotting or for saving, not both. `reset(gene_list=None, genes_without_probes="ignore")` removes all loaders, probes, and processors so that the same instance can be configured again from scratch. `viewer_id`, `species`, and `source` are kept.

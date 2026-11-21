@@ -1,15 +1,13 @@
 <script type="module">
     import 'gene-viewer';
+    import exampleGenes from '../data/example-genes.json';
 
-    // const geneViewer = document.querySelector('gene-viewer');
-    
-    // geneViewer.addEventListener('geneViewerReady', () => {
-    //     geneViewer.showGene('AARS1');
-    // });
+    const geneViewer = document.querySelector('gene-viewer-custom');
+    geneViewer.setGene(exampleGenes["AARS1"]);
 </script>
 
 <div>
-    <gene-viewer viewerServer="http://localhost:5000/visualization" viewerId="human1" scaleFactor="1.3" />
+    <gene-viewer-custom parallelProbesets="2" scaleFactor="1.3" />
 </div>
 
 <style scoped>
@@ -18,7 +16,7 @@ div {
     padding: 2rem;
 }
 
-gene-viewer {
+gene-viewer-custom {
     --gene-viewer-background-color: var(--sl-color-black);
     --gene-viewer-text-color: var(--sl-color-white);
     --gene-viewer-border-color: var(--sl-color-gray-5);

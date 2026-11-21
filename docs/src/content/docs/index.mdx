@@ -1,17 +1,17 @@
 ---
 title: GeneViewer
-description: Get started building your docs site with Starlight.
-template: splash # Remove or comment out this line to display the site sidebar on this page.
+description: A lightweight and embeddable per-gene visualization of genomic regions, probes, and custom tracks.
+template: splash
 hero:
   tagline: A lightweight and embeddable per-gene visualization of genomic regions, probes, and custom tracks.
   image:
     file: ../../assets/houston.webp
   actions:
     - text: Get Started
-      link: /gene-viewer/guides/server-quick-guide/
+      link: /gene-viewer/guides/local-quick-guide/
       icon: right-arrow
     - text: Deploy to Server
-      link: /gene-viewer/guides/local-quick-guide/
+      link: /gene-viewer/guides/server-quick-guide/
       icon: right-arrow
       variant: minimal
 ---
@@ -24,25 +24,30 @@ import GeneViewer from '../../components/GeneViewer.astro';
 <GeneViewer />
 
 ```html
-<gene-viewer viewerServer="/api/visualization" viewerId="homo_sapiens" />
+<gene-viewer viewerServer="/api/visualization" viewerId="homo_sapiens"></gene-viewer>
 ```
+
+GeneViewer consists of two parts that work together:
+
+- A **Python package** that reads your genomic data (GTF, Fasta, BED, and probes) and creates one visualization per gene. See [Local Exploration](/guides/local-quick-guide/) to plot genes in Jupyter.
+- A **web component** that displays these visualizations in any web page. See [Server Deployment](/guides/server-quick-guide/) to embed it in your application.
 
 ## Features
 
 <CardGrid stagger>
 	<Card title="Embeddable" icon="puzzle">
-		Just drop the `<gene-viewer />` component into your page. Then create visualizations using our Python package.
+		Drop the `<gene-viewer />` component into your page and create visualizations with the Python package, or plot genes directly in Jupyter.
 	</Card>
 	<Card title="Interactive visualization" icon="magnifier">
-		Users can zoom, select and hover to reveal detailed information on genes, probes, and custom tracks.
+		Zoom down to single bases, select probes, and hover for details on transcripts, probes, and custom tracks. Export any view as SVG.
 	</Card>
 	<Card title="Lightweight" icon="document">
-		Load data from Fasta, GTF, BED, and more. Cached and shared storage reduces load time and storage usage.
+		Load data from Fasta, GTF, BED, and more. Shared, compressed caching reduces processing time and storage usage.
 	</Card>
 	<Card title="Framework agnostic" icon="node">
 		Works with React, Vue, Svelte, and [many more](https://custom-elements-everywhere.com/). Seamlessly synchronizes with your app's state.
 	</Card>
 	<Card title="Custom track support" icon="database">
-		Extend the visualization with your own tracks to generate custom visualizations for your use cases.
+		Add your own tracks, loaders, and processors to fit your use case.
 	</Card>
 </CardGrid>

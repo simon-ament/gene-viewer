@@ -41,6 +41,11 @@ class TrackLoaderBED(TrackLoader):
             self._bed_file_path, gene_locations=self._gene_locations
         )
 
+    def rgb_to_hex(self, rgb_string: str) -> str:
+        """Convert an RGB string to a hex color code."""
+        rgb_values = [int(x) for x in rgb_string.split(",")]
+        return "#{:02x}{:02x}{:02x}".format(*rgb_values)
+
     def load_gene(self, gene: GeneLocation):
         super().load_gene(gene)
         track = []
@@ -52,10 +57,10 @@ class TrackLoaderBED(TrackLoader):
                     "start": start,
                     "end": end,
                     "type": feature[3],
-                    "score": feature[4] / self._max_score
+                    "opacity": feature[4] / self._max_score
                     if self._opacity_from_score
                     else 1.0,
-                    "item_rgb": feature[8],
+                    "item_rgb": self.rgb_to_hex(feature[8]) if feature[8] else None,
                 }
             )
         return track
@@ -105,14 +110,15 @@ class TrackLoaderGTF(TrackLoader):
             type_ = feature["feature"]
             if self._feature_types is not None and type_ not in self._feature_types:
                 continue
-            start = feature["start"] + 1  # 0-based -> 1-based start position
+            start = feature["start"] # 1-based start position
             end = feature["end"]  # 1-based end position
+            score = float(feature["score"]) if feature["score"] else 1.0
             track.append(
                 {
                     "start": start,
                     "end": end,
                     "type": feature["feature"],
-                    "opacity": feature["score"] / self._max_score
+                    "opacity": score / self._max_score
                     if self._opacity_from_score
                     else 1.0,
                     "item_rgb": _get_GTF_attribute(feature["attributes"], "item_rgb"),

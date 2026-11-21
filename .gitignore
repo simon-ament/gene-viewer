@@ -1,8 +1,9 @@
-data
-reference
+/data
+/visualizations
+/reference
+
 __pycache__
 /.vscode
-visualizations
 *.egg-info/
 
 # Node / monorepo

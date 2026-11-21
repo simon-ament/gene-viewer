@@ -22,6 +22,7 @@ export const probeTooltipHTML = (probe: Probe, regions: Regions) => {
   const totalTranscripts = Object.keys(regions).length;
   return (
     probe.id +
+    (probe.description ? `<br>${probe.description}` : '') +
     (matchingTranscripts !== 0
       ? `<br>Covered transcripts: ${
           matchingTranscripts < 5

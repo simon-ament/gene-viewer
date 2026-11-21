@@ -69,6 +69,7 @@ export class GeneViewerBase extends LitElement {
       position: relative;
       container-name: controls;
       container-type: inline-size;
+      z-index: 1;
     }
 
     @container controls {
@@ -244,7 +245,7 @@ export class GeneViewerBase extends LitElement {
       this.dispatchEvent(
         new CustomEvent<GeneChangedEventDetail>('geneChanged', {
           detail: {
-            previousGeneId: changedProperties.get('_geneId'),
+            previousGeneId: changedProperties.get('_gene')?.id,
             newGeneId: this._gene?.id,
             gene: this._gene
               ? {

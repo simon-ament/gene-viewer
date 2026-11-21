@@ -1,39 +1,44 @@
 ---
 title: Tracks
-description: A reference page in my new Starlight docs site.
+description: The JSON format for custom tracks.
+sidebar:
+  order: 5
 ---
+
+Tracks are additional rows below the transcripts. Each track has a name and a list of features, e.g. restriction sites, SNPs, or conservation scores.
 
 ## Schema
 
-Every such JSON file adheres to the following JSON Schema:
-
 ```ts
-// types.ts
-export type Track = Feature[];
+interface Tracks {
+    [track_name: string]: Track;
+}
+
+type Track = Feature[];
 
 interface Feature {
     start: number;
     end: number;
-    opacity?: number;
-    item_rgb?: string;
-    description?: string;
+    opacity?: number;      // 0 to 1, default 1
+    item_rgb?: string;     // any CSS color, default black
+    description?: string;  // shown on hover
 }
 ```
 
 ## Example
 
 ```json
-// example.json
 {
-    "restrictionSites": [
-        [
-            {
-                "start": 70270263,
-                "end": 70270290,
-                "transcriptIds": ["NM_001605.3", "XM_047433666.1"],
-                "description": "A description of this specific feature."
-            }
-        ]
+    "Restriction sites": [
+        {
+            "start": 70270263,
+            "end": 70270268,
+            "item_rgb": "crimson",
+            "description": "EcoRI"
+        }
+    ],
+    "Conservation": [
+        { "start": 70270100, "end": 70270400, "opacity": 0.8 }
     ]
 }
 ```
