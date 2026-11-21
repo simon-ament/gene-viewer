@@ -1,8 +1,11 @@
 ---
-title: JS Framework Examples
+title: Embedding Examples
 description: A reference page in my new Starlight docs site.
 tableOfContents: false
 ---
+
+import GeneViewer from '../../../components/GeneViewer.astro';
+
 import { Aside } from '@astrojs/starlight/components';
 import { Icon } from '@astrojs/starlight/components';
 import { Code } from '@astrojs/starlight/components';
@@ -13,6 +16,24 @@ import GeneViewerReact from '../../../components/GeneViewerReact.jsx';
 import reactCode from '../../../components/GeneViewerReact.jsx?raw';
 import GeneViewerSvelte from '../../../components/GeneViewerSvelte.svelte';
 import svelteCode from '../../../components/GeneViewerSvelte.svelte?raw';
+
+## Pure HTML Example
+
+<GeneViewer/>
+
+```html
+<gene-viewer
+    viewerServer="http://localhost:5000/api/visualization"
+    viewerId="homo_sapiens"
+    scaleFactor="1.2"
+></gene-viewer>
+
+<script type="module">
+    import 'gene-viewer';
+</script>
+```
+
+## JS Framework Examples
 
 As this page is built with [Astro](https://astro.build/), we can actually use multiple JS frameworks in the same page.
 The examples below indeed run using the specified framework using exactly the code shown below.

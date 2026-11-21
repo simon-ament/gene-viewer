@@ -50,12 +50,8 @@ export default defineConfig({
         social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/simon-ament/gene-viewer' }],
         sidebar: [
             {
-                label: 'Guides',
+                label: 'Quick Guides',
                 items: [{ autogenerate: { directory: 'guides' } }],
-            },
-            {
-                label: 'Examples',
-                items: [{ autogenerate: { directory: 'examples' } }],
             },
             {
                 label: 'Python Package',

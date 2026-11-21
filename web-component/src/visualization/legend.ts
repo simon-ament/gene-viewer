@@ -85,6 +85,7 @@ export const drawFooter = (
       label: 'Selected Probe',
       color: 'orange',
     });
+    // TODO: allow automated detection of covered transcripts based on probe selection
     probeLegendItems.push({
       label: 'Transcript Covered by Selected Probe(s)',
       color: '#22bd28',

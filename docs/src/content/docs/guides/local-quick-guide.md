@@ -1,5 +1,5 @@
 ---
-title: Quick Guide
+title: Local Exploration
 description: A guide in my new Starlight docs site.
 ---
 

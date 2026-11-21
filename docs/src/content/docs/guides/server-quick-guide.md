@@ -1,7 +1,9 @@
 ---
-title: Flask Server Example
-description: A reference page in my new Starlight docs site.
+title: Server Deployment
+description: A guide in my new Starlight docs site.
 ---
+
+## Flask Server Example
 
 ```py
 # server.py
