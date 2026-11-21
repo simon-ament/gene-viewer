@@ -18,19 +18,26 @@ from gene_viewer.loader.track_loader import TrackLoader
 from gene_viewer.processor import Processor
 from gene_viewer.types import GeneLocation
 
+def require_state(*allowed_states):
+    def decorator(func):
+        def wrapper(self, *args, **kwargs):
+            if self.state not in allowed_states:
+                raise ValueError("You are trying to plot and save from the same GeneViewer, which is not supported. Please reset the GeneViewer before calling this method or create a new one.")
+            return func(self, *args, **kwargs)
+        return wrapper
+    return decorator
 
 class GeneViewer:
     def __init__(
         self,
         viewer_id: str | None = None,
-        genes_without_probes: Literal["ignore", "cache", "visualize"] = "ignore",
-        # TODO: move genes_without_probes to save() and save_raw() methods?
-        # TODO: move gene_list here, throw error when calling save() and plot() on the same instance (different indexing behavior)
-        # TODO: enforce method call order (prevent calling plot() after save() or adding loaders after save(), etc.)?
+        gene_list: list[str] | None = None, # no effect on plotting, only affects saving
+        genes_without_probes: Literal["ignore", "cache", "visualize"] = "ignore", # no effect on plotting, only affects saving
         species: str | None = None,
         source: str | None = None,
     ):
         self.viewer_id = viewer_id or uuid.uuid4().hex
+        self.gene_list = gene_list
         self.genes_without_probes = genes_without_probes
         self.species = species
         self.source = source
@@ -42,7 +49,6 @@ class GeneViewer:
             ProbesLoaderManual()
         )  # default probe loader
         self.processors: list[Processor] = []
-
         self.loaders: dict[str, list] = {
             "regions": self.regions_loaders,
             "sequences": self.sequences_loaders,
@@ -50,11 +56,14 @@ class GeneViewer:
             "probes": [self.probes_loader],
         }
 
+        self.state = "initialized"
+
     # Regions Loaders
 
     def add_regions_loader(self, regions_loader: RegionsLoader):
         """Adds a regions loader to the GeneViewer."""
         self.regions_loaders.append(regions_loader)
+        return self
 
     def load_regions_GTF(
         self,
@@ -67,7 +76,7 @@ class GeneViewer:
         if region_types is None:
             region_types = ["intron", "exon"]
 
-        self.add_regions_loader(
+        return self.add_regions_loader(
             RegionsLoaderGTF(gtf_file_path, region_types, gene_id_attribute)
         )
 
@@ -79,7 +88,7 @@ class GeneViewer:
         if region_types is None:
             region_types = ["intron", "exon"]
 
-        self.add_regions_loader(
+        return self.add_regions_loader(
             RegionsLoaderODTFasta(odt_fasta_file_path, region_types)
         )
 
@@ -88,11 +97,12 @@ class GeneViewer:
     def add_sequences_loader(self, sequences_loader: SequencesLoader):
         """Adds a sequences loader to the GeneViewer."""
         self.sequences_loaders.append(sequences_loader)
+        return self
 
     def load_sequences_Fasta(self, fasta_file_path: str):
         from gene_viewer.loader.sequences_loader import SequencesLoaderFasta
 
-        self.add_sequences_loader(SequencesLoaderFasta(fasta_file_path))
+        return self.add_sequences_loader(SequencesLoaderFasta(fasta_file_path))
 
     def load_sequences_ODTFasta(
         self, odt_fasta_file_path: str, region_types: list[str] | None = None
@@ -102,7 +112,7 @@ class GeneViewer:
         if region_types is None:
             region_types = ["intron", "exon"]
 
-        self.add_sequences_loader(
+        return self.add_sequences_loader(
             SequencesLoaderODTFasta(odt_fasta_file_path, region_types)
         )
 
@@ -111,6 +121,7 @@ class GeneViewer:
     def add_track_loader(self, track_loader: TrackLoader, track_name: str):
         """Adds a track loader to the GeneViewer."""
         self.track_loaders[track_name].append(track_loader)
+        return self
 
     def load_track_BED(
         self,
@@ -121,7 +132,7 @@ class GeneViewer:
     ):
         from gene_viewer.loader.track_loader import TrackLoaderBED
 
-        self.add_track_loader(
+        return self.add_track_loader(
             TrackLoaderBED(bed_file_path, opacity_from_score, max_score), track_name
         )
 
@@ -136,7 +147,7 @@ class GeneViewer:
     ):
         from gene_viewer.loader.track_loader import TrackLoaderGTF
 
-        self.add_track_loader(
+        return self.add_track_loader(
             TrackLoaderGTF(
                 gtf_file_path,
                 feature_types,
@@ -152,31 +163,33 @@ class GeneViewer:
     def add_probe(self, gene_id: str, probeset_id: str, probe):
         """Adds a probe to the GeneViewer."""
         self.probes_loader.add_probe(gene_id, probeset_id, probe)
+        return self
 
     # Processors
 
     def add_processor(self, processor: Processor):
         """Adds a processor to the GeneViewer."""
         self.processors.append(processor)
+        return self
 
     def merge_exon_junctions(self):
         from gene_viewer.processor import ProcessorExonJunctions
 
-        self.add_processor(ProcessorExonJunctions())
+        return self.add_processor(ProcessorExonJunctions())
 
     def fill_gaps_with_introns(self):
         from gene_viewer.processor import ProcessorIntronGaps
 
-        self.add_processor(ProcessorIntronGaps())
+        return self.add_processor(ProcessorIntronGaps())
 
     def restrict_to_exon_sequences(self):
         from gene_viewer.processor import ProcessorExonSequencesOnly
 
-        self.add_processor(ProcessorExonSequencesOnly())
+        return self.add_processor(ProcessorExonSequencesOnly())
 
     # Save
-
-    def save(self, dir: str, gene_list: list[str] | None = None):
+    @require_state("initialized", "saved")
+    def save(self, dir: str):
         dir_path = Path(dir)
 
         ### 1. Build Cache DAG
@@ -236,9 +249,9 @@ class GeneViewer:
             genes_seen = set()
 
             for loader in self.regions_loaders:
-                if gene_list is not None:
-                    loader.limit_to_genes(gene_list)
-                if self.genes_without_probes == "ignore":
+                if self.gene_list is not None:
+                    loader.limit_to_genes(self.gene_list)
+                elif self.genes_without_probes == "ignore":
                     loader.limit_to_genes(list(genes_with_probes))
 
                 for gene_locations in loader.gene_locations.values():
@@ -255,9 +268,9 @@ class GeneViewer:
                 all_gene_locations_by_gene[gene_location.id] = gene_location
         all_gene_ids: set[str] = set(all_gene_locations_by_gene.keys())
 
-        if gene_list is not None:
-            gene_ids_to_process = set(gene_list)
-            gene_ids_to_visualize = set(gene_list)
+        if self.gene_list is not None:
+            gene_ids_to_process = set(self.gene_list)
+            gene_ids_to_visualize = set(self.gene_list)
         elif self.genes_without_probes == "ignore":
             gene_ids_to_process = genes_with_probes
             gene_ids_to_visualize = genes_with_probes
@@ -399,7 +412,7 @@ class GeneViewer:
                 "last_accessed": datetime.now().isoformat()
             }
 
-            if output_type == "regions" and self.genes_without_probes != "ignore" and gene_list is None:
+            if output_type == "regions" and self.genes_without_probes != "ignore" and self.gene_list is None:
                 # either write all gene locations or don't write any (genes without probes ignored or gene_list provided)
                 metadata["gene_locations"] = {
                     seq_id: [asdict(gene_location) for gene_location in gene_locations]
@@ -415,9 +428,11 @@ class GeneViewer:
             },
             viewer_dir / "_metadata.json",
         )
+        self.state = "saved"
         return viewer_dir
 
-    def save_raw(self, dir: str, gene_list: list[str] | None = None):
+    @require_state("initialized", "saved")
+    def save_raw(self, dir: str):
         dir_path = Path(dir)
 
         ### 1. Determine which genes need to be visualized.
@@ -425,9 +440,9 @@ class GeneViewer:
         all_gene_locations = defaultdict(list)
         genes_seen = set()
         for loader in self.regions_loaders:
-            if gene_list is not None:
-                loader.limit_to_genes(gene_list)
-            if self.genes_without_probes == "ignore":
+            if self.gene_list is not None:
+                loader.limit_to_genes(self.gene_list)
+            elif self.genes_without_probes == "ignore":
                 loader.limit_to_genes(list(self.probes_loader.gene_list))
             for gene_locations in loader.gene_locations.values():
                 for gene_location in gene_locations:
@@ -505,8 +520,10 @@ class GeneViewer:
             },
             viewer_dir / "_metadata.json",
         )
+        self.state = "saved"
         return viewer_dir
 
+    @require_state("initialized", "plotted")
     def plot(self, gene_id: str):
         """Display one gene with the `gene-viewer-custom` web component.
 
@@ -605,6 +622,7 @@ class GeneViewer:
 </script>
 """
         display(HTML(html))
+        self.state = "plotted"
 
     def retention(self, dir: str, keep_period_days: int = 30):
         """Iterates through all visualization and cache directories and removes any files that have not been accessed in the last `keep_period_days` days."""
@@ -633,13 +651,16 @@ class GeneViewer:
         """Deletes all files in the visualizations and cache directories"""
         self.retention(dir, keep_period_days=0)
         
-    def reset(self):
+    def reset(self, gene_list: list[str] | None = None, genes_without_probes: Literal["ignore", "cache", "visualize"] = "ignore"):
         """Resets the GeneViewer by clearing all loaders and processors."""
         self.regions_loaders.clear()
         self.sequences_loaders.clear()
         self.track_loaders.clear()
         self.probes_loader = ProbesLoaderManual()  # reset to default probe loader
         self.processors.clear()
+        self.gene_list = gene_list
+        self.genes_without_probes = genes_without_probes
+        self.state = "initialized"
 
     # Helpers
 
