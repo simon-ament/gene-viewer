@@ -34,7 +34,8 @@ class RemoveShortRegions(Processor):
     def process(self, data):
         for transcript_id, regions in data["regions"].items():
             data["regions"][transcript_id] = [
-                region for region in regions
+                region
+                for region in regions
                 if region["end"] - region["start"] + 1 >= 10
             ]
         return data

@@ -36,7 +36,9 @@ class MotifTrackLoader(TrackLoader):
 
     @property
     def cache_id(self):
-        return hashlib.sha256(f"{self._motif}:{sorted(self._chromosomes)}".encode()).hexdigest()
+        return hashlib.sha256(
+            f"{self._motif}:{sorted(self._chromosomes)}".encode()
+        ).hexdigest()
 
     def load_gene(self, gene: GeneLocation):
         super().load_gene(gene)
@@ -52,5 +54,7 @@ class MotifTrackLoader(TrackLoader):
         ]
 
 
-viewer.add_track_loader(MotifTrackLoader(chromosomes, "GAATTC"), track_name="EcoRI sites")
+viewer.add_track_loader(
+    MotifTrackLoader(chromosomes, "GAATTC"), track_name="EcoRI sites"
+)
 ```

@@ -12,7 +12,7 @@ The `GeneViewerServer` reads visualizations created with [`GeneViewer.save`](/py
 ```py
 from gene_viewer import GeneViewerServer
 
-server = GeneViewerServer("storage")   # the directory passed to GeneViewer.save()
+server = GeneViewerServer("storage")  # the directory passed to GeneViewer.save()
 
 server.serve("homo_sapiens", "AARS1")
 ```

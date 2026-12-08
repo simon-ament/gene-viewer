@@ -28,7 +28,7 @@ viewer = GeneViewer("homo_sapiens", species="Homo sapiens", source="NCBI")
 
 viewer.load_regions_GTF("data/annotation.gtf")
 viewer.load_sequences_Fasta("data/genome.fna")
-for gene_id, probeset_id, probe in my_probes:   # your own probe data
+for gene_id, probeset_id, probe in my_probes:  # your own probe data
     viewer.add_probe(gene_id, probeset_id, probe)
 
 viewer.save("storage")
@@ -46,7 +46,8 @@ from flask import Flask, request
 from gene_viewer import GeneViewerServer
 
 app = Flask(__name__)
-gene_viewer_server = GeneViewerServer("storage")   # same directory as in viewer.save()
+gene_viewer_server = GeneViewerServer("storage")  # same directory as in viewer.save()
+
 
 @app.route("/api/visualization")
 def visualization():

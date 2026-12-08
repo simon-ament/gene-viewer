@@ -46,7 +46,7 @@ class SequencesLoaderDict(SequencesLoader):
         chromosome = self._chromosomes.get(gene.seq_id)
         if chromosome is None:
             return []
-        sequence = chromosome[gene.start - 1 : gene.end]   # 1-based, inclusive
+        sequence = chromosome[gene.start - 1 : gene.end]  # 1-based, inclusive
         if gene.strand == "-":
             sequence = str(Seq(sequence).complement())
         return [{"start": gene.start, "sequence": sequence}]

@@ -8,9 +8,6 @@ authors = [
 description = "A lightweight and embeddable per-gene visualization of genomic regions, probes, and custom tracks."
 dependencies = [
     "zstandard",
-    "oligo_designer_toolsuite",
-    "pybedtools",
-    "biopython",
 ]
 
 [project.urls]

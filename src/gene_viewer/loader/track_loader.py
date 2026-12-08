@@ -1,5 +1,6 @@
-from gene_viewer.helpers import _get_GTF_attribute, _hash_file
+from gene_viewer.helpers import _hash_file
 from gene_viewer.index import BEDFileIndex, GTFFileIndex
+from gene_viewer.parser import _get_GTF_attribute
 from gene_viewer.types import GeneLocation
 
 from .loader import Loader
@@ -50,17 +51,19 @@ class TrackLoaderBED(TrackLoader):
         super().load_gene(gene)
         track = []
         for feature in self._bed_file_index.get(gene.id, default=[]):
-            start = feature.start + 1  # 0-based -> 1-based start position
-            end = feature.end  # 1-based end position
+            start = feature["chromStart"] + 1  # 0-based -> 1-based start position
+            end = feature["chromEnd"]  # 1-based end position
             track.append(
                 {
                     "start": start,
                     "end": end,
-                    "type": feature[3],
-                    "opacity": feature[4] / self._max_score
-                    if self._opacity_from_score
+                    "type": feature["name"] if feature["name"] else "feature",
+                    "opacity": feature["score"] / self._max_score
+                    if self._opacity_from_score and feature["score"] is not None
                     else 1.0,
-                    "item_rgb": self.rgb_to_hex(feature[8]) if feature[8] else None,
+                    "item_rgb": self.rgb_to_hex(feature["itemRgb"])
+                    if feature["itemRgb"]
+                    else None,
                 }
             )
         return track
@@ -110,7 +113,7 @@ class TrackLoaderGTF(TrackLoader):
             type_ = feature["feature"]
             if self._feature_types is not None and type_ not in self._feature_types:
                 continue
-            start = feature["start"] # 1-based start position
+            start = feature["start"]  # 1-based start position
             end = feature["end"]  # 1-based end position
             score = float(feature["score"]) if feature["score"] else 1.0
             track.append(

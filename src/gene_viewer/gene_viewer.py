@@ -1,12 +1,12 @@
 import hashlib
 import json
+import uuid
 from collections import defaultdict
 from dataclasses import asdict
+from datetime import datetime
 from importlib.resources import files
 from pathlib import Path
 from typing import Literal
-import uuid
-from datetime import datetime
 
 import zstandard as zstd
 
@@ -18,21 +18,30 @@ from gene_viewer.loader.track_loader import TrackLoader
 from gene_viewer.processor import Processor
 from gene_viewer.types import GeneLocation
 
+
 def require_state(*allowed_states):
     def decorator(func):
         def wrapper(self, *args, **kwargs):
             if self.state not in allowed_states:
-                raise ValueError("You are trying to plot and save from the same GeneViewer, which is not supported. Please reset the GeneViewer before calling this method or create a new one.")
+                raise ValueError(
+                    "You are trying to plot and save from the same GeneViewer, which is not supported. Please reset the GeneViewer before calling this method or create a new one."
+                )
             return func(self, *args, **kwargs)
+
         return wrapper
+
     return decorator
+
 
 class GeneViewer:
     def __init__(
         self,
         viewer_id: str | None = None,
-        gene_list: list[str] | None = None, # no effect on plotting, only affects saving
-        genes_without_probes: Literal["ignore", "cache", "visualize"] = "ignore", # no effect on plotting, only affects saving
+        gene_list: list[str]
+        | None = None,  # no effect on plotting, only affects saving
+        genes_without_probes: Literal[
+            "ignore", "cache", "visualize"
+        ] = "ignore",  # no effect on plotting, only affects saving
         species: str | None = None,
         source: str | None = None,
     ):
@@ -213,9 +222,7 @@ class GeneViewer:
                 processor, [dag_roots[input_type] for input_type in processor.input]
             )
             for output_type in processor.output:
-                dag_roots[output_type] = DataNode(
-                    output_type, dir_path, processor_node
-                )
+                dag_roots[output_type] = DataNode(output_type, dir_path, processor_node)
 
         ### 2. Determine which genes need to be visualized and cached.
         if self.genes_without_probes != "visualize":
@@ -409,10 +416,14 @@ class GeneViewer:
 
             metadata = {
                 "genes_cached": list(gene_ids_to_process | genes_cached),
-                "last_accessed": datetime.now().isoformat()
+                "last_accessed": datetime.now().isoformat(),
             }
 
-            if output_type == "regions" and self.genes_without_probes != "ignore" and self.gene_list is None:
+            if (
+                output_type == "regions"
+                and self.genes_without_probes != "ignore"
+                and self.gene_list is None
+            ):
                 # either write all gene locations or don't write any (genes without probes ignored or gene_list provided)
                 metadata["gene_locations"] = {
                     seq_id: [asdict(gene_location) for gene_location in gene_locations]
@@ -424,7 +435,7 @@ class GeneViewer:
         self._write_json(
             {
                 "gene_list": list(gene_ids_to_visualize),
-                "last_accessed": datetime.now().isoformat()
+                "last_accessed": datetime.now().isoformat(),
             },
             viewer_dir / "_metadata.json",
         )
@@ -516,7 +527,7 @@ class GeneViewer:
         self._write_json(
             {
                 "gene_list": list(gene_ids_to_visualize),
-                "last_accessed": datetime.now().isoformat()
+                "last_accessed": datetime.now().isoformat(),
             },
             viewer_dir / "_metadata.json",
         )
@@ -578,7 +589,7 @@ class GeneViewer:
         # Provide gene locations to loaders that require them for this specific gene
         for loader in self.sequences_loaders:
             loader.set_gene_locations({gene_location.seq_id: [gene_location]})
-        
+
         for track_loaders in self.track_loaders.values():
             for loader in track_loaders:
                 loader.set_gene_locations({gene_location.seq_id: [gene_location]})
@@ -591,9 +602,12 @@ class GeneViewer:
         )
 
         gene_json = _script_json(gene)
-        element_id = "gene-viewer-" + hashlib.sha256(
-            f"{self.viewer_id}:{gene_id}".encode("utf-8")
-        ).hexdigest()[:16]
+        element_id = (
+            "gene-viewer-"
+            + hashlib.sha256(f"{self.viewer_id}:{gene_id}".encode()).hexdigest()[
+                :16
+            ]
+        )
 
         # Each output embeds the bundle so it renders independently of other
         # cells. If the bundle is already loaded, it will not be loaded again.
@@ -627,7 +641,13 @@ class GeneViewer:
     def retention(self, dir: str, keep_period_days: int = 30):
         """Iterates through all visualization and cache directories and removes any files that have not been accessed in the last `keep_period_days` days."""
         dir_path = Path(dir)
-        target_dirs = ["visualizations", "regions_cache", "sequences_cache", "tracks_cache", "probes_cache"]
+        target_dirs = [
+            "visualizations",
+            "regions_cache",
+            "sequences_cache",
+            "tracks_cache",
+            "probes_cache",
+        ]
 
         for target_dir in target_dirs:
             target_dir_path = dir_path / target_dir
@@ -640,8 +660,12 @@ class GeneViewer:
                                 metadata = json.load(f)
                             last_accessed_str = metadata.get("last_accessed")
                             if last_accessed_str:
-                                last_accessed = datetime.fromisoformat(last_accessed_str)
-                                if (datetime.now() - last_accessed).days > keep_period_days:
+                                last_accessed = datetime.fromisoformat(
+                                    last_accessed_str
+                                )
+                                if (
+                                    datetime.now() - last_accessed
+                                ).days > keep_period_days:
                                     for file in sub_dir.iterdir():
                                         if file.is_file():
                                             file.unlink()
@@ -650,8 +674,12 @@ class GeneViewer:
     def clear_storage(self, dir: str):
         """Deletes all files in the visualizations and cache directories"""
         self.retention(dir, keep_period_days=0)
-        
-    def reset(self, gene_list: list[str] | None = None, genes_without_probes: Literal["ignore", "cache", "visualize"] = "ignore"):
+
+    def reset(
+        self,
+        gene_list: list[str] | None = None,
+        genes_without_probes: Literal["ignore", "cache", "visualize"] = "ignore",
+    ):
         """Resets the GeneViewer by clearing all loaders and processors."""
         self.regions_loaders.clear()
         self.sequences_loaders.clear()

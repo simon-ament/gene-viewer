@@ -51,7 +51,9 @@ class RegionsLoaderTSV(RegionsLoader):
         self._regions = defaultdict(lambda: defaultdict(list))
         self._locations = {}
         with open(self._path) as f:
-            for gene, transcript, chrom, start, end, strand, type_ in csv.reader(f, delimiter="\t"):
+            for gene, transcript, chrom, start, end, strand, type_ in csv.reader(
+                f, delimiter="\t"
+            ):
                 if self._gene_list is not None and gene not in self._gene_list:
                     continue
                 start, end = int(start), int(end)
@@ -60,7 +62,8 @@ class RegionsLoaderTSV(RegionsLoader):
                 )
                 old = self._locations.get(gene)
                 self._locations[gene] = GeneLocation(
-                    gene, chrom,
+                    gene,
+                    chrom,
                     min(start, old.start) if old else start,
                     max(end, old.end) if old else end,
                     strand,
@@ -72,7 +75,10 @@ class RegionsLoaderTSV(RegionsLoader):
         by_seq = defaultdict(list)
         for location in self._locations.values():
             by_seq[location.seq_id].append(location)
-        return {seq_id: sorted(genes, key=lambda g: g.start) for seq_id, genes in by_seq.items()}
+        return {
+            seq_id: sorted(genes, key=lambda g: g.start)
+            for seq_id, genes in by_seq.items()
+        }
 
     def load_gene(self, gene: GeneLocation):
         super().load_gene(gene)

@@ -1,4 +1,7 @@
 import hashlib
+from collections import defaultdict
+
+from gene_viewer.types import GeneLocation
 
 
 def _hash_file(file_path: str, chunk_size: int = 8192) -> str:
@@ -11,34 +14,50 @@ def _hash_file(file_path: str, chunk_size: int = 8192) -> str:
     return sha256.hexdigest()
 
 
-def _parse_GTF_line(line: str) -> dict:
-    """Parses a single line of a GTF file and returns a dictionary of its fields."""
-    fields = line.strip().split("\t")
-    if len(fields) != 9:
-        print(f"Parsing GTF line: {line.strip()}")
-        raise ValueError("Invalid GTF line: must have 9 fields.")
+def _binary_search_gene_locations(gene_locations, start, end):
+    """Binary search to find the first gene location that overlaps with the given start and end."""
+    low = 0
+    high = len(gene_locations) - 1
+    while low <= high:
+        mid = (low + high) // 2
+        gene_location = gene_locations[mid]
+        if gene_location.end < start:
+            low = mid + 1
+        elif gene_location.start > end:
+            high = mid - 1
+        else:
+            # Found an overlapping gene location, now find the first one
+            while mid > 0 and gene_locations[mid - 1].end >= start:
+                mid -= 1
+            return mid
+    return None
 
-    return {
-        "seqname": fields[0],
-        "source": fields[1],
-        "feature": fields[2],
-        "start": int(fields[3]),
-        "end": int(fields[4]),
-        "score": fields[5] if fields[5] != "." else None,
-        "strand": fields[6] if fields[6] != "." else None,
-        "frame": fields[7] if fields[7] != "." else None,
-        "attributes": fields[8] if fields[8] != "." else None,
-    }
 
+def _merge_gene_locations(explicit_gene_locations, inferred_gene_locations):
+    """Combine explicit and inferred gene locations into a single dictionary."""
+    combined_gene_locations = defaultdict(list)
 
-def _get_GTF_attribute(attributes: str, key: str):
-    # fast search for the key in the attributes string (not using regex for performance reasons)
-    key_pattern = f'{key} "'
-    start_index = attributes.find(key_pattern)
-    if start_index == -1:
-        return None
-    # Find the end of the value (the closing quote)
-    end_index = attributes.find('"', start_index + len(key_pattern))
-    if end_index == -1:
-        return None
-    return attributes[start_index + len(key_pattern) : end_index]
+    # add explicit gene locations
+    for gene_id, gene_location in explicit_gene_locations.items():
+        combined_gene_locations[gene_location.seq_id].append(gene_location)
+
+    # add inferred gene locations, avoiding duplicates
+    for gene_id, gene_location in inferred_gene_locations.items():
+        if gene_id not in explicit_gene_locations:
+            seq_id = gene_location["seq_id"]
+            inferred = GeneLocation(
+                id=gene_id,
+                seq_id=seq_id,
+                start=gene_location["start"],
+                end=gene_location["end"],
+                strand=gene_location["strand"],
+            )
+            combined_gene_locations[seq_id].append(inferred)
+
+    # sort the gene locations by start position for each sequence ID
+    for seq_id in combined_gene_locations:
+        combined_gene_locations[seq_id] = sorted(
+            combined_gene_locations[seq_id], key=lambda g: g.start
+        )
+
+    return combined_gene_locations

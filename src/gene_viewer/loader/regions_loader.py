@@ -3,8 +3,9 @@ from collections import defaultdict
 
 from oligo_designer_toolsuite.utils import FastaParser
 
-from gene_viewer.helpers import _get_GTF_attribute, _hash_file
+from gene_viewer.helpers import _hash_file
 from gene_viewer.index import GTFFileIndex, ODTFastaFileIndex
+from gene_viewer.parser import _get_GTF_attribute
 from gene_viewer.types import GeneLocation
 
 from .loader import Loader
@@ -59,7 +60,7 @@ class RegionsLoaderGTF(RegionsLoader):
             type = feature["feature"]
             if self._region_types and type not in self._region_types:
                 continue
-            start = int(feature["start"]) # 1-based start position
+            start = int(feature["start"])  # 1-based start position
             end = int(feature["end"])  # 1-based end position
             exon_number = _get_GTF_attribute(feature["attributes"], "exon_number")
             region = {

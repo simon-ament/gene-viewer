@@ -26,17 +26,20 @@ from gene_viewer import GeneViewer
 viewer = GeneViewer(species="Homo sapiens", source="NCBI")
 
 (
-    viewer
-    .load_regions_GTF("data/annotation.gtf")      # exons and introns per transcript
-    .load_sequences_Fasta("data/genome.fna")      # reference sequence
+    viewer.load_regions_GTF("data/annotation.gtf")  # exons and introns per transcript
+    .load_sequences_Fasta("data/genome.fna")  # reference sequence
     .load_track_BED("data/sites.bed", track_name="Restriction sites")
-    .add_probe("AARS1", "Probe set 1", {
-        "id": "AARS1::1",
-        "start": 70270263,
-        "end": 70270290,
-        "transcript_ids": ["NM_001605.3"],
-        "locations": None,
-    })
+    .add_probe(
+        "AARS1",
+        "Probe set 1",
+        {
+            "id": "AARS1::1",
+            "start": 70270263,
+            "end": 70270290,
+            "transcript_ids": ["NM_001605.3"],
+            "locations": None,
+        },
+    )
 )
 
 viewer.plot("AARS1")

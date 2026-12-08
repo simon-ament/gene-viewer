@@ -73,14 +73,18 @@ The following methods are available on every `GeneViewer`. You can use several o
 - `add_probe(gene_id, probeset_id, probe)`: Adds a single probe to a probe set of a gene. `probe` is a `dict` in the [probe format](/json/probes).
 
 ```py
-viewer.add_probe("AARS1", "Probe set 1", {
-    "id": "AARS1::12425",
-    "start": 70270263,
-    "end": 70270290,
-    "transcript_ids": ["NM_001605.3"],
-    "locations": None,
-    "metadata": {"GC_content": "57.14"},
-})
+viewer.add_probe(
+    "AARS1",
+    "Probe set 1",
+    {
+        "id": "AARS1::12425",
+        "start": 70270263,
+        "end": 70270290,
+        "transcript_ids": ["NM_001605.3"],
+        "locations": None,
+        "metadata": {"GC_content": "57.14"},
+    },
+)
 ```
 
 ### Tracks
@@ -105,7 +109,9 @@ Input files are often more detailed than needed, or not detailed enough. Process
 - `restrict_to_exon_sequences()`: Keeps only the parts of the sequence that overlap an exon. This reduces storage.
 
 ```py
-viewer.load_regions_ODTFasta("data/regions.fna", region_types=["exon", "exonexonjunction"])
+viewer.load_regions_ODTFasta(
+    "data/regions.fna", region_types=["exon", "exonexonjunction"]
+)
 viewer.merge_exon_junctions().fill_gaps_with_introns()
 ```
 
