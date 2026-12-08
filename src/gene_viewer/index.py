@@ -7,6 +7,7 @@ from gene_viewer.parser import (
     _get_GFF3_attribute,
     _get_GTF_attribute,
     _parse_BED_line,
+    _parse_genbank_features,
     _parse_GFF3_line,
     _parse_GTF_line,
     _parse_ODT_Fasta_header,
@@ -415,6 +416,8 @@ class GFF3FileIndex(GeneAwareFileIndex):
                     gene_index[gene_id] = []
                 gene_index[gene_id].append(offset)
 
+        return gene_index
+
     def get(self, key, default=None):
         super().get(key)  # Ensure the index is built
         if key not in self._index:
@@ -434,8 +437,46 @@ class GFF3FileIndex(GeneAwareFileIndex):
 # key: gene ID, return: (sequence, list of features)
 class GenBankFileIndex(GeneAwareFileIndex):
     def _build_index(self):
-        # TODO: handle GenBank format, which is more complex than GTF/GFF3
-        pass
+        index = {}
+
+        for feature, sequence in _parse_genbank_features(self._file_path):
+            gene_id = feature.qualifiers.get("gene", [None])[0]
+            if not gene_id or (
+                self._gene_list is not None and gene_id not in self._gene_list
+            ):
+                continue
+            if gene_id not in index:
+                index[gene_id] = ([], None)  # (features, sequence)
+            index[gene_id][0].append(feature)  # append feature to the list of features
+            if sequence:
+                # TODO: use gene_locations to determine sequence boundaries and extract the correct sequence for the gene
+                index[gene_id] = (
+                    index[gene_id][0],
+                    sequence,
+                )  # set the sequence
+
+            if feature.type == "gene" and self._collect_gene_locations:
+                seq_id = (
+                    feature.location.parts[0].ref if feature.location.parts else None
+                )
+                start = int(feature.location.start) + 1  # convert to 1-based
+                end = int(feature.location.end)
+                strand = "+" if feature.location.strand == 1 else "-"
+                self._gene_locations[gene_id].append(
+                    GeneLocation(
+                        id=gene_id,
+                        seq_id=seq_id,
+                        start=start,
+                        end=end,
+                        strand=strand,
+                    )
+                )
+
+        return index
 
     def get(self, key, default=None):
-        pass  # TODO: implement get method for GenBankFileIndex
+        super().get(key)  # Ensure the index is built
+        if key not in self._index:
+            return default
+        features, sequence = self._index[key]
+        return features, sequence

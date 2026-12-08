@@ -1,3 +1,8 @@
+from Bio import SeqIO
+
+# TODO: write parsers as generators
+
+
 def _parse_GTF_line(line: str) -> dict:
     """Parses a single line of a GTF file and returns a dictionary of its fields."""
     fields = line.strip().split("\t")
@@ -109,15 +114,27 @@ def _parse_ODT_Fasta_header(header: str) -> dict:
             }
         else:
             header_coordinates = header_entry.split(";")
-            coordinates = {}
             for header_coordinate in header_coordinates:
                 coordinates["chromosome"].append(header_coordinate.split(":")[0])
                 coordinates["start"].append(
                     int(header_coordinate.split(":")[1].split("-")[0])
                 )
                 coordinates["end"].append(
-                    int(header_coordinate.split(":")[1].split("-")[1])
+                    int(header_coordinate.split(":")[1].split("-")[1].split("(")[0])
                 )
-                coordinates["strand"].append(header_coordinate.split(":")[2])
+                coordinates["strand"].append(
+                    header_coordinate.split("(")[1].split(")")[0]
+                )
 
     return region, additional_info, coordinates
+
+
+def _parse_genbank_features(file_path: str):
+    """Return a generator that yields features and sequences (genes only) from a GenBank file."""
+    with open(file_path, "r") as handle:
+        for record in SeqIO.parse(handle, "genbank"):
+            for feature in record.features:
+                if feature.type == "gene":
+                    yield feature, str(feature.extract(record.seq))
+                else:
+                    yield feature, None

@@ -604,9 +604,7 @@ class GeneViewer:
         gene_json = _script_json(gene)
         element_id = (
             "gene-viewer-"
-            + hashlib.sha256(f"{self.viewer_id}:{gene_id}".encode()).hexdigest()[
-                :16
-            ]
+            + hashlib.sha256(f"{self.viewer_id}:{gene_id}".encode()).hexdigest()[:16]
         )
 
         # Each output embeds the bundle so it renders independently of other
