@@ -1,4 +1,19 @@
 // import { playwrightLauncher } from '@web/test-runner-playwright';
+import { existsSync } from 'node:fs';
+
+// The default launcher needs a Chrome/Chromium executable. If CHROME_PATH is
+// not set, fall back to common Chromium-based browsers.
+if (!process.env.CHROME_PATH) {
+  const candidates = [
+    '/usr/bin/google-chrome',
+    '/usr/bin/google-chrome-stable',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/brave-browser',
+  ];
+  const found = candidates.find(path => existsSync(path));
+  if (found) process.env.CHROME_PATH = found;
+}
 
 const filteredLogs = ['Running in dev mode', 'Lit is in dev mode'];
 

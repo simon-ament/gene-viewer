@@ -1,0 +1,19 @@
+LOCUS       chr1                     120 bp    DNA              UNK 01-JAN-1980
+DEFINITION  test chromosome.
+ACCESSION   chr1
+VERSION     chr1
+KEYWORDS    .
+SOURCE      .
+  ORGANISM  .
+            .
+FEATURES             Location/Qualifiers
+     gene            11..40
+                     /gene="geneA"
+     CDS             11..20
+                     /gene="geneA"
+     gene            complement(55..90)
+                     /gene="geneB"
+ORIGIN
+        1 aaaaaaaaaa cccccggggg tttttttttt acgtacgtac aaaaaaaaaa aaaaaaaaaa
+       61 gggggttttt aaaaaaaaaa cccccaaaaa aaaaaaaaaa aaaaaaaaaa aaaaaaaaaa
+//

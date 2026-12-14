@@ -12,6 +12,9 @@
     "dev:web": "npm run start -w gene-viewer",
     "dev:docs": "npm run build:web && npm run dev -w gene-viewer-docs",
     "lint": "npm run lint -w gene-viewer",
+    "test": "npm run test:py && npm run test:web",
+    "test:py": "python3 -m pytest",
+    "test:web": "npm run test -w gene-viewer",
     "version:check": "node scripts/version.mjs check",
     "version:set": "node scripts/version.mjs set",
     "prepare": "husky"

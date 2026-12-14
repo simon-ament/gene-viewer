@@ -27,3 +27,10 @@ artifacts = ["src/gene_viewer/static/gene-viewer.bundle.js"]
 [tool.hatch.build.targets.sdist]
 # Keep the web component and docs sources out of the Python sdist.
 only-include = ["src", "pyproject.toml"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

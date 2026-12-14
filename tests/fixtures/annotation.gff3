@@ -1,0 +1,8 @@
+##gff-version	3
+chr1	test	gene	11	40	.	+	.	ID=geneA;Name=A
+chr1	test	mRNA	11	40	.	+	.	ID=tA1;Parent=geneA
+chr1	test	exon	11	20	.	+	.	ID=exA1;Parent=tA1
+chr1	test	exon	31	40	.	+	.	ID=exA2;Parent=tA1
+chr1	test	gene	55	90	.	-	.	ID=geneB
+chr1	test	mRNA	55	90	.	-	.	ID=tB1;Parent=geneB
+chr1	test	exon	55	70	.	-	.	ID=exB1;Parent=tB1

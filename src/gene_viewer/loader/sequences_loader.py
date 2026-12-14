@@ -1,5 +1,5 @@
+from gene_viewer.parser import _parse_ODT_fasta_header
 from Bio.Seq import Seq
-from oligo_designer_toolsuite.utils import FastaParser
 
 from gene_viewer.helpers import _hash_file
 from gene_viewer.index import FastaFileIndex, ODTFastaFileIndex
@@ -58,7 +58,6 @@ class SequencesLoaderODTFasta(SequencesLoader):
         self._odt_fasta_file_path = odt_fasta_file_path
         self._odt_fasta_file_index = None  # will be initialized lazily
         self._region_types = region_types
-        self._fasta_parser = None  # will be initialized lazily
         self._cache_id_str = None
 
     @property
@@ -76,15 +75,12 @@ class SequencesLoaderODTFasta(SequencesLoader):
         self._odt_fasta_file_index = ODTFastaFileIndex(
             self._odt_fasta_file_path, gene_list=gene_list
         )
-        self._fasta_parser = FastaParser()
 
     def load_gene(self, gene: GeneLocation):
         super().load_gene(gene)
         sequences = []
         for header, sequence in self._odt_fasta_file_index.get(gene.id, default=[]):
-            _, additional_info, coordinates = self._fasta_parser.parse_fasta_header(
-                header
-            )
+            _, additional_info, coordinates = _parse_ODT_fasta_header(header)
             if gene.strand == "-":
                 sequence = sequence[
                     ::-1

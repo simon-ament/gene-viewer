@@ -56,11 +56,12 @@ class ProcessorExonJunctions(Processor):
                     last_exon_junction["end"] = max(
                         last_exon_junction["end"], exon_junction["end"]
                     )
+                    # reuse the last exon junction as the merged exon (filter below will keep this entry)
                     last_exon_junction["type"] = "exon"
                 else:
-                    merged_exon_junctions.append(last_exon_junction)
                     last_exon_junction = exon_junction
-            merged_exon_junctions.append(last_exon_junction)
+            # ensure the last exon junction is marked as an exon
+            last_exon_junction["type"] = "exon"
 
             # replace exon junctions with merged exon junctions
             data["regions"][transcript_id] = (

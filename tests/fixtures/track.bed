@@ -1,0 +1,5 @@
+track name=test
+chr1	14	25	featA	500	+	14	25	0,128,255
+chr1	60	62	featB	1000	-
+chr2	1	4	featC
+chr3	0	100	unrelated

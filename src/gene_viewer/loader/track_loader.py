@@ -115,7 +115,7 @@ class TrackLoaderGTF(TrackLoader):
                 continue
             start = feature["start"]  # 1-based start position
             end = feature["end"]  # 1-based end position
-            score = float(feature["score"]) if feature["score"] else 1.0
+            score = feature["score"] or 1.0
             track.append(
                 {
                     "start": start,

@@ -1,11 +1,9 @@
 from abc import abstractmethod
 from collections import defaultdict
 
-from oligo_designer_toolsuite.utils import FastaParser
-
 from gene_viewer.helpers import _hash_file
 from gene_viewer.index import GTFFileIndex, ODTFastaFileIndex
-from gene_viewer.parser import _get_GTF_attribute
+from gene_viewer.parser import _get_GTF_attribute, _parse_ODT_fasta_header
 from gene_viewer.types import GeneLocation
 
 from .loader import Loader
@@ -88,7 +86,6 @@ class RegionsLoaderODTFasta(RegionsLoader):
         self._odt_fasta_file_path = odt_fasta_file_path
         self._odt_fasta_file_index = None  # will be initialized lazily
         self._region_types = region_types
-        self._fasta_parser = None  # will be initialized lazily
         self._cache_id_str = None
 
     @property
@@ -101,15 +98,12 @@ class RegionsLoaderODTFasta(RegionsLoader):
         self._odt_fasta_file_index = ODTFastaFileIndex(
             self._odt_fasta_file_path, self._gene_list, collect_gene_locations=True
         )
-        self._fasta_parser = FastaParser()
 
     def load_gene(self, gene: GeneLocation):
         super().load_gene(gene)
         regions = defaultdict(list)  # {transcript_id: [(start, end, type), ...]}
         for header, sequence in self._odt_fasta_file_index.get(gene.id, default=[]):
-            _, additional_info, coordinates = self._fasta_parser.parse_fasta_header(
-                header
-            )
+            _, additional_info, coordinates = _parse_ODT_fasta_header(header)
             type = additional_info.get("regiontype", ["unknown"])[0]
             if self._region_types and type not in self._region_types:
                 continue

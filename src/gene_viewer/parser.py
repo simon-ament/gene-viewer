@@ -1,4 +1,6 @@
 from Bio import SeqIO
+from collections import defaultdict
+from typing import Any
 
 # TODO: write parsers as generators
 
@@ -56,17 +58,25 @@ def _parse_GFF3_line(line: str) -> dict:
     }
 
 
-def _get_GFF3_attribute(attributes: str, key: str):
+def _get_GFF3_attribute(attributes: str | None, key: str) -> str | None:
+    """Returns the value of `key` in a GFF3 attribute column, or None if it is absent."""
     # fast search for the key in the attributes string (not using regex for performance reasons)
-    key_pattern = f"{key}="
-    start_index = attributes.find(key_pattern)
-    if start_index == -1:
+    if not attributes:
         return None
-    # Find the end of the value (the next semicolon or end of string)
-    end_index = attributes.find(";", start_index + len(key_pattern))
-    if end_index == -1:
-        return attributes[start_index + len(key_pattern) :]
-    return attributes[start_index + len(key_pattern) : end_index]
+    key_pattern = f"{key}="
+    # only match whole keys, so "ID" does not match inside "gene_ID"
+    if attributes.startswith(key_pattern):
+        value_start = len(key_pattern)
+    else:
+        key_start = attributes.find(f";{key_pattern}")
+        if key_start == -1:
+            return None
+        value_start = key_start + 1 + len(key_pattern)
+    # the value ends at the next semicolon or at the end of the string
+    value_end = attributes.find(";", value_start)
+    if value_end == -1:
+        return attributes[value_start:]
+    return attributes[value_start:value_end]
 
 
 def _parse_BED_line(line: str) -> dict:
@@ -81,7 +91,7 @@ def _parse_BED_line(line: str) -> dict:
         "chromStart": int(fields[1]),
         "chromEnd": int(fields[2]),
         "name": fields[3] if len(fields) > 3 else None,
-        "score": fields[4] if len(fields) > 4 else None,
+        "score": float(fields[4]) if len(fields) > 4 else None,
         "strand": fields[5] if len(fields) > 5 else None,
         "thickStart": int(fields[6]) if len(fields) > 6 else None,
         "thickEnd": int(fields[7]) if len(fields) > 7 else None,
@@ -92,49 +102,56 @@ def _parse_BED_line(line: str) -> dict:
     }
 
 
-def _parse_ODT_Fasta_header(header: str) -> dict:
-    """Parses a single header line of an ODT FASTA file and returns a dictionary of its fields."""
-    region: str = ""
-    additional_info: dict[str, list[str]] | str = {}
-    coordinates: dict[str, list] = {
-        "chromosome": [],
-        "start": [],
-        "end": [],
-        "strand": [],
-    }
+SEPARATOR_FASTA_HEADER_FIELDS = "::"
+SEPARATOR_FASTA_HEADER_FIELDS_LIST = ";"
 
-    for index, header_entry in enumerate(header.split("::")):
-        header_entry = header_entry.strip()
-        if index == 0:
-            region = header_entry
-        elif index == 1:
-            additional_info = {
-                key: value.split(",")
-                for key, value in (item.split("=") for item in header_entry.split(";"))
-            }
-        else:
-            header_coordinates = header_entry.split(";")
-            for header_coordinate in header_coordinates:
-                coordinates["chromosome"].append(header_coordinate.split(":")[0])
-                coordinates["start"].append(
-                    int(header_coordinate.split(":")[1].split("-")[0])
-                )
-                coordinates["end"].append(
-                    int(header_coordinate.split(":")[1].split("-")[1].split("(")[0])
-                )
-                coordinates["strand"].append(
-                    header_coordinate.split("(")[1].split(")")[0]
-                )
 
-    return region, additional_info, coordinates
+def _parse_ODT_fasta_header(
+    header,
+) -> tuple[str, dict[str, list[Any]], dict[str, list[Any]]]:
+    """Parses the header of a FASTA sequence to extract region, coordinates, and additional information."""
+
+    assert header is not None, "empty faster header"
+    additional_info: dict[str, list[str | int]]
+    coordinates = defaultdict(list)
+
+    header_entries = header.split(SEPARATOR_FASTA_HEADER_FIELDS)
+    assert len(header_entries) == 3
+    region, info, raw_coordinates = header_entries
+
+    # the additional info field should be parsed, save information in dict
+    info_list = info.split(SEPARATOR_FASTA_HEADER_FIELDS_LIST)
+    additional_info = defaultdict(list)
+    for infos in info_list:
+        key, value = infos.split("=", maxsplit=1)
+        additional_info[key].append(value)
+
+    header_coordinates = raw_coordinates.split(SEPARATOR_FASTA_HEADER_FIELDS_LIST)
+    for header_coordinate in header_coordinates:
+        chromosome, start, end, strand = _parse_ODT_fasta_coordinate(header_coordinate)
+        coordinates["chromosome"].append(chromosome)
+        coordinates["start"].append(start)
+        coordinates["end"].append(end)
+        coordinates["strand"].append(strand)
+
+    return region, dict(additional_info), dict(coordinates)
+
+
+def _parse_ODT_fasta_coordinate(entry: str) -> tuple[str, int, int, str]:
+    """return (chromosome, start, end, strand)"""
+    chromosome, rest = entry.split(":", maxsplit=1)
+    start, rest = rest.split("-", maxsplit=1)
+    end, rest = rest.split("(", maxsplit=1)
+    strand = rest[0]
+    return chromosome, int(start), int(end), strand
 
 
 def _parse_genbank_features(file_path: str):
-    """Return a generator that yields features and sequences (genes only) from a GenBank file."""
+    """Return a generator that yields features, sequences, and sequence IDs (genes only) from a GenBank file."""
     with open(file_path, "r") as handle:
         for record in SeqIO.parse(handle, "genbank"):
             for feature in record.features:
                 if feature.type == "gene":
-                    yield feature, str(feature.extract(record.seq))
+                    yield feature, str(feature.extract(record.seq)), record.id
                 else:
-                    yield feature, None
+                    yield feature, None, record.id

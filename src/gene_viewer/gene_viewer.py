@@ -201,118 +201,107 @@ class GeneViewer:
     def save(self, dir: str):
         dir_path = Path(dir)
 
-        ### 1. Build Cache DAG
-        dag_roots = {}
-        region_loader_cache_ids = [loader.cache_id for loader in self.regions_loaders]
-        for output_type, loaders in self.loaders.items():
-            if output_type == "tracks":
-                cache_ids = [
-                    f"{track_name}:{loader.cache_id}"
-                    for track_name, track_loaders in loaders.items()
-                    for loader in track_loaders
-                ]
-            else:
-                cache_ids = [loader.cache_id for loader in loaders]
-            dag_roots[output_type] = LoaderNode(
-                output_type, dir_path, cache_ids, region_loader_cache_ids
+        def build_cache_dag():
+            dag_roots = {}
+            region_loader_cache_ids = [
+                loader.cache_id for loader in self.regions_loaders
+            ]
+            for output_type, loaders in self.loaders.items():
+                if output_type == "tracks":
+                    cache_ids = [
+                        f"{track_name}:{loader.cache_id}"
+                        for track_name, track_loaders in loaders.items()
+                        for loader in track_loaders
+                    ]
+                else:
+                    cache_ids = [loader.cache_id for loader in loaders]
+                dag_roots[output_type] = LoaderNode(
+                    output_type, dir_path, cache_ids, region_loader_cache_ids
+                )
+
+            for processor in self.processors:
+                processor_node = ProcessorNode(
+                    processor, [dag_roots[input_type] for input_type in processor.input]
+                )
+                for output_type in processor.output:
+                    dag_roots[output_type] = DataNode(
+                        output_type, dir_path, processor_node
+                    )
+            return dag_roots
+
+        def load_gene_locations_from_cache():
+            regions_cache_metadata_path = (
+                dir_path
+                / "regions_cache"
+                / f"{dag_roots['regions'].cache_id}"
+                / "_metadata.json"
             )
+            gene_locations: dict[str, list[dict]] | None = None
+            if regions_cache_metadata_path.exists():
+                with open(regions_cache_metadata_path, "r") as f:
+                    regions_cache_metadata = json.load(f)
+                    if "gene_locations" in regions_cache_metadata:
+                        raw_gene_locations = regions_cache_metadata["gene_locations"]
+                        gene_locations = {
+                            seq_id: [
+                                GeneLocation(**gene_location)
+                                for gene_location in gene_locations
+                            ]
+                            for seq_id, gene_locations in raw_gene_locations.items()
+                        }
+            return gene_locations
 
-        for processor in self.processors:
-            processor_node = ProcessorNode(
-                processor, [dag_roots[input_type] for input_type in processor.input]
-            )
-            for output_type in processor.output:
-                dag_roots[output_type] = DataNode(output_type, dir_path, processor_node)
+        def determine_genes_to_process_and_visualize(all_gene_ids, genes_with_probes):
+            if self.gene_list is not None:
+                gene_ids_to_process = set(self.gene_list)
+                gene_ids_to_visualize = set(self.gene_list)
+            elif self.genes_without_probes == "ignore":
+                gene_ids_to_process = genes_with_probes
+                gene_ids_to_visualize = genes_with_probes
+            elif self.genes_without_probes == "cache":
+                gene_ids_to_process = all_gene_ids
+                gene_ids_to_visualize = genes_with_probes
+            elif self.genes_without_probes == "visualize":
+                gene_ids_to_process = all_gene_ids
+                gene_ids_to_visualize = all_gene_ids
 
-        ### 2. Determine which genes need to be visualized and cached.
-        if self.genes_without_probes != "visualize":
-            genes_with_probes: set[str] = set(self.probes_loader.gene_list)
+            return gene_ids_to_process, gene_ids_to_visualize
 
-        regions_cache_metadata_path = (
-            dir_path
-            / "regions_cache"
-            / f"{dag_roots['regions'].cache_id}"
-            / "_metadata.json"
+        ### 1. Build cache DAG
+        dag_roots = build_cache_dag()
+
+        ### 2. Determine which genes need to be visualized and cached
+        genes_with_probes: set[str] = (
+            set(self.probes_loader.gene_list)
+            if self.genes_without_probes != "visualize"
+            else set()
         )
-        all_gene_locations_raw: dict[str, list[dict]] | None = None
-        if regions_cache_metadata_path.exists():
-            with open(regions_cache_metadata_path, "r") as f:
-                regions_cache_metadata = json.load(f)
-            all_gene_locations_raw: dict[str, list[dict]] = regions_cache_metadata.get(
-                "gene_locations", None
+
+        all_gene_locations = load_gene_locations_from_cache()
+        if all_gene_locations is None:
+            all_gene_locations = load_gene_locations_from_loaders(
+                self, genes_with_probes
             )
 
-        if all_gene_locations_raw is not None:
-            all_gene_locations = {
-                seq_id: [
-                    GeneLocation(**gene_location) for gene_location in gene_locations
-                ]
-                for seq_id, gene_locations in all_gene_locations_raw.items()
-            }
-        else:
-            # collect gene locations from all region_loaders
-            # from duplicate entries choose the first
-            all_gene_locations = defaultdict(list)
-            genes_seen = set()
-
-            for loader in self.regions_loaders:
-                if self.gene_list is not None:
-                    loader.limit_to_genes(self.gene_list)
-                elif self.genes_without_probes == "ignore":
-                    loader.limit_to_genes(list(genes_with_probes))
-
-                for gene_locations in loader.gene_locations.values():
-                    for gene_location in gene_locations:
-                        if gene_location.id not in genes_seen:
-                            genes_seen.add(gene_location.id)
-                            all_gene_locations[gene_location.seq_id].append(
-                                gene_location
-                            )
-
-        all_gene_locations_by_gene = {}
-        for gene_locations in all_gene_locations.values():
-            for gene_location in gene_locations:
-                all_gene_locations_by_gene[gene_location.id] = gene_location
+        all_gene_locations_by_gene = flatten_gene_locations(all_gene_locations)
         all_gene_ids: set[str] = set(all_gene_locations_by_gene.keys())
 
-        if self.gene_list is not None:
-            gene_ids_to_process = set(self.gene_list)
-            gene_ids_to_visualize = set(self.gene_list)
-        elif self.genes_without_probes == "ignore":
-            gene_ids_to_process = genes_with_probes
-            gene_ids_to_visualize = genes_with_probes
-        elif self.genes_without_probes == "cache":
-            gene_ids_to_process = all_gene_ids
-            gene_ids_to_visualize = genes_with_probes
-        elif self.genes_without_probes == "visualize":
-            gene_ids_to_process = all_gene_ids
-            gene_ids_to_visualize = all_gene_ids
+        gene_ids_to_process, gene_ids_to_visualize = (
+            determine_genes_to_process_and_visualize(all_gene_ids, genes_with_probes)
+        )
 
-        gene_locations_to_process = {
-            seq_id: [
-                gene_location
-                for gene_location in gene_locations
-                if gene_location.id in gene_ids_to_process
-            ]
-            for seq_id, gene_locations in all_gene_locations.items()
-        }
+        gene_locations_to_process = filter_gene_locations_by_ids(
+            all_gene_locations, gene_ids_to_process
+        )
 
         ### 3. Provide gene locations to loaders that require them.
-        for loader in self.regions_loaders:
-            loader.limit_to_genes(list(gene_ids_to_visualize))
-
-        for loader in self.sequences_loaders:
-            loader.set_gene_locations(gene_locations_to_process)
-
-        for track_loaders in self.track_loaders.values():
-            for loader in track_loaders:
-                loader.set_gene_locations(gene_locations_to_process)
+        provide_gene_locations_to_loaders(
+            self, gene_ids_to_visualize, gene_locations_to_process
+        )
 
         ### 4. Evaluate Cache DAG and write data to disk
-
         blobs = {}
         indices = {}
-        offsets = {}
         for output_type in self.loaders:
             blob_location = (
                 dir_path
@@ -323,15 +312,8 @@ class GeneViewer:
             blob_location.parent.mkdir(parents=True, exist_ok=True)
             blobs[output_type] = open(blob_location, "ab")
             indices[output_type] = {}
-            offsets[output_type] = 0
 
-        viewer_dir = dir_path / "visualizations" / f"{self.viewer_id}"
-        if viewer_dir.exists():
-            for file in viewer_dir.iterdir():
-                if file.is_file():
-                    file.unlink()
-        else:
-            viewer_dir.mkdir(parents=True, exist_ok=True)
+        viewer_dir = create_viewer_dir(dir_path, self.viewer_id)
 
         cctx = zstd.ZstdCompressor(level=3)
 
@@ -340,14 +322,8 @@ class GeneViewer:
                 continue  # Skip genes that are not found in the gene locations
 
             gene_location = all_gene_locations_by_gene[gene_id]
-            gene_data = {}
-            for output_type in self.loaders:
-                gene_data[output_type] = dag_roots[output_type].load_gene(
-                    gene_location, self.loaders, return_ref=True
-                )
 
             if gene_id in gene_ids_to_visualize:
-                gene_location = all_gene_locations_by_gene[gene_id]
                 gene_data_visualization = {
                     "id": gene_id,
                     "seq_id": gene_location.seq_id,
@@ -368,19 +344,21 @@ class GeneViewer:
                 )
 
             for output_type in self.loaders:
-                cache_data = gene_data[output_type]
+                cache_data = dag_roots[output_type].load_gene(
+                    gene_location, self.loaders, return_ref=True
+                )
                 if "_ref" in cache_data:
-                    # If the data is a reference, we don't need to store it again
+                    # If the data is cached already, we don't need to store it again
                     continue
                 serialized_data = json.dumps(cache_data).encode("utf-8")
                 compressed_data = cctx.compress(serialized_data)
+                offset = blobs[output_type].tell()
                 length = len(compressed_data)
                 blobs[output_type].write(compressed_data)
                 indices[output_type][gene_id] = {
-                    "offset": offsets[output_type],
+                    "offset": offset,
                     "length": length,
                 }
-                offsets[output_type] += length
 
         for output_type in self.loaders:
             blobs[output_type].close()
@@ -398,21 +376,17 @@ class GeneViewer:
                 index_content = indices[output_type]
             self._write_json(index_content, index_location)
 
-        ### 5. Save the gene list and metadata for the visualizations.
-
-        for output_type in self.loaders:
             metadata_path = (
                 dir_path
                 / f"{output_type}_cache"
                 / f"{dag_roots[output_type].cache_id}"
                 / "_metadata.json"
             )
+            genes_cached = set()
             if metadata_path.exists():
                 with open(metadata_path, "r") as f:
                     metadata = json.load(f)
                 genes_cached = set(metadata.get("genes_cached", []))
-            else:
-                genes_cached = set()
 
             metadata = {
                 "genes_cached": list(gene_ids_to_process | genes_cached),
@@ -424,7 +398,7 @@ class GeneViewer:
                 and self.genes_without_probes != "ignore"
                 and self.gene_list is None
             ):
-                # either write all gene locations or don't write any (genes without probes ignored or gene_list provided)
+                # either write all gene locations or don't write any (genes_without_probes ignored or gene_list provided)
                 metadata["gene_locations"] = {
                     seq_id: [asdict(gene_location) for gene_location in gene_locations]
                     for seq_id, gene_locations in all_gene_locations.items()
@@ -447,66 +421,34 @@ class GeneViewer:
         dir_path = Path(dir)
 
         ### 1. Determine which genes need to be visualized.
+        all_gene_locations = load_gene_locations_from_loaders(
+            self, list(self.probes_loader.gene_list)
+        )
 
-        all_gene_locations = defaultdict(list)
-        genes_seen = set()
-        for loader in self.regions_loaders:
-            if self.gene_list is not None:
-                loader.limit_to_genes(self.gene_list)
-            elif self.genes_without_probes == "ignore":
-                loader.limit_to_genes(list(self.probes_loader.gene_list))
-            for gene_locations in loader.gene_locations.values():
-                for gene_location in gene_locations:
-                    if gene_location.id not in genes_seen:
-                        genes_seen.add(gene_location.id)
-                        all_gene_locations[gene_location.seq_id].append(gene_location)
-
-        all_gene_locations_flattened = {}
-        for gene_locations in all_gene_locations.values():
-            for gene_location in gene_locations:
-                all_gene_locations_flattened[gene_location.id] = gene_location
-        all_gene_ids: set[str] = set(all_gene_locations_flattened.keys())
+        all_gene_locations_by_gene = flatten_gene_locations(all_gene_locations)
+        all_gene_ids: set[str] = set(all_gene_locations_by_gene.keys())
 
         if self.genes_without_probes == "visualize":
             gene_ids_to_visualize: set[str] = all_gene_ids
         else:
             gene_ids_to_visualize: set[str] = set(self.probes_loader.gene_list)
 
-        gene_locations_to_visualize = {
-            seq_id: [
-                gene_location
-                for gene_location in gene_locations
-                if gene_location.id in gene_ids_to_visualize
-            ]
-            for seq_id, gene_locations in all_gene_locations.items()
-        }
+        gene_locations_to_visualize = filter_gene_locations_by_ids(
+            all_gene_locations, gene_ids_to_visualize
+        )
 
         ### 2. Provide gene locations to loaders that require them.
-
-        for loader in self.regions_loaders:
-            loader.limit_to_genes(list(gene_ids_to_visualize))
-
-        for loader in self.sequences_loaders:
-            loader.set_gene_locations(gene_locations_to_visualize)
-
-        for track_loaders in self.track_loaders.values():
-            for loader in track_loaders:
-                loader.set_gene_locations(gene_locations_to_visualize)
+        provide_gene_locations_to_loaders(
+            self, gene_ids_to_visualize, gene_locations_to_visualize
+        )
 
         ### 3. Generate and save raw gene data for all genes in the gene lists.
-
-        viewer_dir = dir_path / "visualizations" / f"{self.viewer_id}"
-        if viewer_dir.exists():
-            for file in viewer_dir.iterdir():
-                if file.is_file():
-                    file.unlink()
-        else:
-            viewer_dir.mkdir(parents=True, exist_ok=True)
+        viewer_dir = create_viewer_dir(dir_path, self.viewer_id)
 
         for gene_id in gene_ids_to_visualize:
-            gene_data = self._get_gene_data(all_gene_locations_flattened[gene_id])
+            gene_data = self._get_gene_data(all_gene_locations_by_gene[gene_id])
+            gene_location = all_gene_locations_by_gene[gene_id]
 
-            gene_location = all_gene_locations_flattened[gene_id]
             gene_data_visualization = {
                 "id": gene_id,
                 "seq_id": gene_location.seq_id,
@@ -663,7 +605,7 @@ class GeneViewer:
                                 )
                                 if (
                                     datetime.now() - last_accessed
-                                ).days > keep_period_days:
+                                ).days >= keep_period_days:
                                     for file in sub_dir.iterdir():
                                         if file.is_file():
                                             file.unlink()
@@ -727,3 +669,68 @@ class GeneViewer:
         file_path.parent.mkdir(parents=True, exist_ok=True)
         with open(file_path, "w") as f:
             json.dump(data, f, indent=4)
+
+
+def load_gene_locations_from_loaders(viewer, genes_with_probes):
+    """Loads gene locations from all regions loaders and combines them into a single dictionary."""
+    gene_locations = defaultdict(list)
+    genes_seen = set()
+
+    for loader in viewer.regions_loaders:
+        if viewer.gene_list is not None:
+            loader.limit_to_genes(viewer.gene_list)
+        elif viewer.genes_without_probes == "ignore":
+            loader.limit_to_genes(list(genes_with_probes))
+
+        for locations in loader.gene_locations.values():
+            for location in locations:
+                if location.id not in genes_seen:
+                    genes_seen.add(location.id)
+                    gene_locations[location.seq_id].append(location)
+    return gene_locations
+
+
+def flatten_gene_locations(gene_locations):
+    """Flattens a dictionary of gene locations into a single dictionary keyed by gene ID."""
+    gene_locations_flattened = {}
+    for locations in gene_locations.values():
+        for location in locations:
+            gene_locations_flattened[location.id] = location
+    return gene_locations_flattened
+
+
+def filter_gene_locations_by_ids(gene_locations, gene_ids):
+    """Filters a dictionary of gene locations to only include those with IDs in the provided set."""
+    filtered_gene_locations = defaultdict(list)
+    for seq_id, locations in gene_locations.items():
+        for location in locations:
+            if location.id in gene_ids:
+                filtered_gene_locations[seq_id].append(location)
+    return filtered_gene_locations
+
+
+def provide_gene_locations_to_loaders(
+    viewer: GeneViewer, ids_to_visualize: set, locations_to_process
+):
+    """Provides gene locations to loaders that require them."""
+    for loader in viewer.regions_loaders:
+        loader.limit_to_genes(list(ids_to_visualize))
+
+    for loader in viewer.sequences_loaders:
+        loader.set_gene_locations(locations_to_process)
+
+    for track_loaders in viewer.track_loaders.values():
+        for loader in track_loaders:
+            loader.set_gene_locations(locations_to_process)
+
+
+def create_viewer_dir(dir: Path, viewer_id: str):
+    """Creates a directory for the viewer and returns its path."""
+    viewer_dir = dir / "visualizations" / f"{viewer_id}"
+    if viewer_dir.exists():
+        for file in viewer_dir.iterdir():
+            if file.is_file():
+                file.unlink()
+    else:
+        viewer_dir.mkdir(parents=True, exist_ok=True)
+    return viewer_dir
