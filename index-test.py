@@ -14,15 +14,14 @@ if __name__ == "__main__":
     gene_locations = {gene_location.id: gene_location}
     fastaIndex = FastaFileIndex(
         "data/GCF_000001215.4_Release_6_plus_ISO1_MT_genomic.fna",
-        gene_locations=gene_locations,
     )
 
     fasta_keys = fastaIndex.keys()
     random.shuffle(fasta_keys)
     for key in fasta_keys:
         print(f"Fetching sequence for gene {key}...")
-        print(fastaIndex.get(key))
-        fastaIndex.get(key)
+        print(fastaIndex.get(key, 1, 100))
+        fastaIndex.get(key, 1, 100)  # Fetch the sequence again to test caching
 
     # gtfIndex = GTFFileIndex("data/GCF_009729015.1_ASM972901v1_genomic.gtf")
     # gtf_keys = gtfIndex.keys()

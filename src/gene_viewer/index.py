@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 from array import array
 from collections import defaultdict
+from pysam import FastaFile
 
 from gene_viewer.helpers import _binary_search_gene_locations, _merge_gene_locations
 from gene_viewer.parser import (
@@ -74,58 +75,33 @@ class GeneAwareFileIndex(FileIndex):
 
 # key: SeqID, return: sequence
 class FastaFileIndex(FileIndex):
-    def _build_index(self):
-        index = {}
-        seq_len_counter = 0
-        next_gene_index = 0
-        for offset, line in _lines_with_offsets(self._file):
-            if line.startswith(">"):
-                seq_id = (
-                    line[1:].strip().split()[0]
-                )  # Use the first word after '>' as the seq_id
-                seq_len_counter = 0
-                next_gene_index = 0
-                sorted_genes = self._gene_locations.get(
-                    seq_id, []
-                )  # already sorted by start position
-                next_gene = sorted_genes[next_gene_index] if sorted_genes else None
-            else:
-                while (
-                    next_gene
-                    and seq_len_counter + len(line.strip()) > next_gene.start - 1
-                ):
-                    index[next_gene.id] = (
-                        offset + (next_gene.start - 1 - seq_len_counter),
-                        next_gene.end - next_gene.start + 1,
-                    )  # position and length
-                    next_gene_index += 1
-                    next_gene = (
-                        sorted_genes[next_gene_index]
-                        if next_gene_index < len(sorted_genes)
-                        else None
-                    )
-                seq_len_counter += len(line.strip())
-        return index
+    def __init__(self, file_path):
+        self._file_path = file_path
+        self._fasta = None
 
-    def get(self, key, default=None):
-        super().get(key)  # Ensure the index is built
-        if key not in self._index:
+    def _build_index(self):
+        return FastaFile(self._file_path)
+
+    def get(self, seq_id, start, end, default=None):
+        if self._fasta is None:
+            self._fasta = self._build_index()
+        if seq_id not in self._fasta.references:
             return default
-        (position, length) = self._index[key]
-        line = _read_line_at(self._file, position)
-        self._file.seek(position)
-        seq = ""
-        # read the sequence line by line and ignore any newline characters
-        while len(seq) < length:
-            line = _read_line(self._file)
-            if not line or line.startswith(">"):
-                break
-            line = line.strip()
-            if len(seq) + len(line) > length:
-                seq += line[: length - len(seq)]
-            else:
-                seq += line
-        return seq
+        # clamp end to the length of the sequence
+        end = min(end, self._fasta.get_reference_length(seq_id))
+        if start < 1 or end < 1 or start > end:
+            return default
+        # pysam uses 0-based coordinates
+        return self._fasta.fetch(seq_id, start - 1, end)
+
+    def keys(self):
+        if self._fasta is None:
+            self._fasta = self._build_index()
+        return list(self._fasta.references)
+
+    def __del__(self):
+        if self._fasta is not None:
+            self._fasta.close()
 
 
 # key: gene ID, return: list of features

@@ -31,16 +31,12 @@ class SequencesLoaderFasta(SequencesLoader):
         return self._cache_id_str
 
     def _lazy_init(self):
-        if not self._gene_locations:
-            raise ValueError("Gene locations must be set before loading sequences.")
-        self._fasta_file_index = FastaFileIndex(
-            self._fasta_file_path, gene_locations=self._gene_locations
-        )
+        self._fasta_file_index = FastaFileIndex(self._fasta_file_path)
 
     def load_gene(self, gene: GeneLocation):
         super().load_gene(gene)
         sequences = []
-        sequence = self._fasta_file_index.get(gene.id)
+        sequence = self._fasta_file_index.get(gene.seq_id, gene.start, gene.end)
         if not sequence:
             return sequences
         if gene.strand == "-":
