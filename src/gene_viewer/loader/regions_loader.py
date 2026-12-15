@@ -14,7 +14,7 @@ class RegionsLoader(Loader):
         super().__init__()
         self._gene_list = None
 
-    def limit_to_genes(self, gene_list: list[str]):
+    def limit_to_genes(self, gene_list: set[str]):
         self._gene_list = gene_list
 
     @abstractmethod

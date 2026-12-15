@@ -97,12 +97,12 @@ class TrackLoaderGTF(TrackLoader):
         if not self._gene_locations:
             raise ValueError("Gene locations must be set before loading tracks.")
         gene_list = [
-            gene.id for gene_list in self._gene_locations.values() for gene in gene_list
+            gene.id for genes in self._gene_locations.values() for gene in genes
         ]
         self._gtf_file_index = GTFFileIndex(
             self._gtf_file_path,
             self._gene_id_attribute,
-            gene_list=gene_list,
+            gene_list=set(gene_list),
             collect_gene_locations=True,
         )
 

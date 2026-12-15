@@ -47,7 +47,7 @@ class GeneAwareFileIndex(FileIndex):
     def __init__(
         self,
         file_path,
-        gene_list: list[str] | None = None,
+        gene_list: set[str] | None = None,
         collect_gene_locations: bool = False,
     ):
         super().__init__(file_path, gene_locations=defaultdict(list))
@@ -175,7 +175,7 @@ class GTFFileIndex(GeneAwareFileIndex):
         self,
         file_path,
         gene_id_attribute: str,
-        gene_list: list[str] | None = None,
+        gene_list: set[str] | None = None,
         collect_gene_locations: bool = False,
     ):
         super().__init__(file_path, gene_list, collect_gene_locations)
@@ -345,10 +345,8 @@ class GFF3FileIndex(GeneAwareFileIndex):
     GENE_TYPES = {"gene", "ncRNA_gene", "pseudogene"}
 
     def _build_index(self):
-        gene_list = set(self._gene_list) if self._gene_list is not None else None
-
         def _is_wanted(gene_id):
-            return gene_list is None or gene_id in gene_list
+            return self._gene_list is None or gene_id in self._gene_list
 
         # 1. Read the GFF3 file line by line, record offset, ID and parents
         records = []  # (offset, ID or None, parent IDs) per feature line

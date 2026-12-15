@@ -70,10 +70,10 @@ class SequencesLoaderODTFasta(SequencesLoader):
         if not self._gene_locations:
             raise ValueError("Gene locations must be set before loading sequences.")
         gene_list = [
-            gene.id for gene_list in self._gene_locations.values() for gene in gene_list
+            gene.id for genes in self._gene_locations.values() for gene in genes
         ]
         self._odt_fasta_file_index = ODTFastaFileIndex(
-            self._odt_fasta_file_path, gene_list=gene_list
+            self._odt_fasta_file_path, gene_list=set(gene_list)
         )
 
     def load_gene(self, gene: GeneLocation):

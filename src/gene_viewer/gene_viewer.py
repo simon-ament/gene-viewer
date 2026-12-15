@@ -324,22 +324,18 @@ class GeneViewer:
             gene_location = all_gene_locations_by_gene[gene_id]
 
             if gene_id in gene_ids_to_visualize:
-                gene_data_visualization = {
-                    "id": gene_id,
-                    "seq_id": gene_location.seq_id,
-                    "start": gene_location.start,
-                    "end": gene_location.end,
-                    "strand": gene_location.strand,
-                    "species": self.species,
-                    "source": self.source,
-                }
+                gene = asdict(gene_location)
+                gene.update(
+                    species=self.species,
+                    source=self.source,
+                )
                 for output_type in self.loaders:
-                    gene_data_visualization[output_type] = {
+                    gene[output_type] = {
                         "_ref": dag_roots[output_type].cache_id,
                     }
 
                 self._write_json(
-                    gene_data_visualization,
+                    gene,
                     viewer_dir / f"{gene_id}.json",
                 )
 
@@ -422,7 +418,7 @@ class GeneViewer:
 
         ### 1. Determine which genes need to be visualized.
         all_gene_locations = load_gene_locations_from_loaders(
-            self, list(self.probes_loader.gene_list)
+            self, set(self.probes_loader.gene_list)
         )
 
         all_gene_locations_by_gene = flatten_gene_locations(all_gene_locations)
@@ -447,22 +443,18 @@ class GeneViewer:
 
         for gene_id in gene_ids_to_visualize:
             gene_data = self._get_gene_data(all_gene_locations_by_gene[gene_id])
-            gene_location = all_gene_locations_by_gene[gene_id]
+            gene = asdict(all_gene_locations_by_gene[gene_id])
+            gene.update(
+                species=self.species,
+                source=self.source,
+                **gene_data,
+            )
 
-            gene_data_visualization = {
-                "id": gene_id,
-                "seq_id": gene_location.seq_id,
-                "start": gene_location.start,
-                "end": gene_location.end,
-                "strand": gene_location.strand,
-                "species": self.species,
-                "source": self.source,
-            }
             for output_type in self.loaders:
-                gene_data_visualization[output_type] = gene_data[output_type]
+                gene[output_type] = gene_data[output_type]
 
             self._write_json(
-                gene_data_visualization,
+                gene,
                 viewer_dir / f"{gene_id}.json",
             )
 
@@ -478,12 +470,7 @@ class GeneViewer:
 
     @require_state("initialized", "plotted")
     def plot(self, gene_id: str):
-        """Display one gene with the `gene-viewer-custom` web component.
-
-        The web component bundle shipped with this package is
-        embedded in the output, so plotting works offline and saved notebooks
-        render without network access.
-        """
+        """Display one gene with the `gene-viewer-custom` web component."""
 
         def _web_component_bundle() -> str:
             """Returns the bundled `gene-viewer` web component shipped with the package."""
@@ -513,28 +500,23 @@ class GeneViewer:
                 "`pip install ipython`."
             ) from error
 
-        gene_location = next(
-            (
-                gene_location
-                for loader in self.regions_loaders
-                for gene_locations in loader.gene_locations.values()
-                for gene_location in gene_locations
-                if gene_location.id == gene_id
-            ),
-            None,
+        ### 1. Load gene locations from all regions loaders.
+        all_gene_locations = load_gene_locations_from_loaders(
+            self, set(self.probes_loader.gene_list)
         )
-        if gene_location is None:
+        all_gene_locations_by_gene = flatten_gene_locations(all_gene_locations)
+        all_gene_ids: set[str] = set(all_gene_locations_by_gene.keys())
+
+        ### 2. Provide gene locations to loaders that require them.
+        provide_gene_locations_to_loaders(self, all_gene_ids, all_gene_locations)
+
+        ### 3. Generate and raw gene data for the specified gene.
+        if gene_id not in all_gene_locations_by_gene:
             raise ValueError(
-                f"Gene {gene_id!r} was not found in the configured regions loaders."
+                f"Gene ID '{gene_id}' not found in the loaded gene locations."
             )
 
-        # Provide gene locations to loaders that require them for this specific gene
-        for loader in self.sequences_loaders:
-            loader.set_gene_locations({gene_location.seq_id: [gene_location]})
-
-        for track_loaders in self.track_loaders.values():
-            for loader in track_loaders:
-                loader.set_gene_locations({gene_location.seq_id: [gene_location]})
+        gene_location = all_gene_locations_by_gene[gene_id]
 
         gene = asdict(gene_location)
         gene.update(
@@ -671,16 +653,16 @@ class GeneViewer:
             json.dump(data, f, indent=4)
 
 
-def load_gene_locations_from_loaders(viewer, genes_with_probes):
+def load_gene_locations_from_loaders(viewer, genes_with_probes: set):
     """Loads gene locations from all regions loaders and combines them into a single dictionary."""
     gene_locations = defaultdict(list)
     genes_seen = set()
 
     for loader in viewer.regions_loaders:
         if viewer.gene_list is not None:
-            loader.limit_to_genes(viewer.gene_list)
+            loader.limit_to_genes(set(viewer.gene_list))
         elif viewer.genes_without_probes == "ignore":
-            loader.limit_to_genes(list(genes_with_probes))
+            loader.limit_to_genes(genes_with_probes)
 
         for locations in loader.gene_locations.values():
             for location in locations:
@@ -714,7 +696,7 @@ def provide_gene_locations_to_loaders(
 ):
     """Provides gene locations to loaders that require them."""
     for loader in viewer.regions_loaders:
-        loader.limit_to_genes(list(ids_to_visualize))
+        loader.limit_to_genes(ids_to_visualize)
 
     for loader in viewer.sequences_loaders:
         loader.set_gene_locations(locations_to_process)
