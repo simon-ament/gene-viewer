@@ -1,5 +1,7 @@
 """Each file index should find the fixture genes and return their data."""
 
+import shutil
+
 from conftest import GENE_A, GENE_B, GENE_C, SEQ_A, SEQ_B, SEQ_C
 
 from gene_viewer.index import (
@@ -20,13 +22,18 @@ def _flatten(gene_locations):
     }
 
 
-def test_fasta_index_returns_gene_sequences(fixture_path, gene_locations):
-    index = FastaFileIndex(fixture_path("genome.fna"), gene_locations=gene_locations)
-    assert sorted(index.keys()) == ["geneA", "geneB", "geneC"]
-    assert index.get("geneA") == SEQ_A
-    assert index.get("geneB") == SEQ_B  # spans a line break
-    assert index.get("geneC") == SEQ_C  # on a second record
-    assert index.get("unknown") is None
+def test_fasta_index_returns_sequence_ranges(fixture_path, tmp_path):
+    # a copy, so that the .fai index is not written into tests/fixtures
+    fasta_path = tmp_path / "genome.fna"
+    shutil.copy(fixture_path("genome.fna"), fasta_path)
+
+    index = FastaFileIndex(str(fasta_path))
+    assert sorted(index.keys()) == ["chr1", "chr2"]
+    assert index.get("chr1", GENE_A.start, GENE_A.end) == SEQ_A
+    assert index.get("chr1", GENE_B.start, GENE_B.end) == SEQ_B  # spans a line break
+    assert index.get("chr2", GENE_C.start, GENE_C.end) == SEQ_C  # on a second record
+    assert index.get("chr2", 5, 100) == "GGGG"  # end is clamped to the sequence
+    assert index.get("unknown", 1, 10) is None
 
 
 def test_bed_index_assigns_overlapping_features(fixture_path, gene_locations):
@@ -46,6 +53,23 @@ def test_gtf_index_groups_features_and_collects_locations(fixture_path):
     assert {f["feature"] for f in index.get("geneB")} == {"exon"}
 
     # geneA has an explicit gene line, geneB and geneC are inferred from exons
+    assert _flatten(index.gene_locations) == {
+        "geneA": GENE_A,
+        "geneB": GENE_B,
+        "geneC": GENE_C,
+    }
+
+
+def test_gtf_index_filters_feature_types_but_keeps_gene_locations(fixture_path):
+    index = GTFFileIndex(
+        fixture_path("annotation.gtf"),
+        "gene_id",
+        feature_types=["transcript"],
+        collect_gene_locations=True,
+    )
+    assert index.keys() == ["geneA"]  # only geneA has a transcript line
+    assert [f["feature"] for f in index.get("geneA")] == ["transcript"]
+    # genes without features of the requested types are still located
     assert _flatten(index.gene_locations) == {
         "geneA": GENE_A,
         "geneB": GENE_B,
@@ -118,6 +142,18 @@ def test_odt_fasta_index_returns_regions_and_locations(fixture_path):
     locations = _flatten(index.gene_locations)
     assert (locations["geneA"].start, locations["geneA"].end) == (11, 40)
     assert locations["geneB"].strand == "-"
+
+
+def test_odt_fasta_index_filters_region_types_but_keeps_gene_locations(
+    fixture_path,
+):
+    index = ODTFastaFileIndex(
+        fixture_path("regions_odt.fna"),
+        feature_types=["exonexonjunction"],
+        collect_gene_locations=True,
+    )
+    assert index.keys() == []  # the fixture has exons only
+    assert sorted(_flatten(index.gene_locations)) == ["geneA", "geneB"]
 
 
 def test_genbank_index_returns_features_and_sequences(fixture_path):

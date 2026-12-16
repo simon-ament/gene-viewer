@@ -9,6 +9,7 @@ description = "A lightweight and embeddable per-gene visualization of genomic re
 dependencies = [
     "zstandard",
     "biopython",
+    "orjson",
     "pysam",
 ]
 

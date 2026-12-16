@@ -1,7 +1,19 @@
 import hashlib
 from collections import defaultdict
 
+import orjson
+
 from gene_viewer.types import GeneLocation
+
+
+def _to_json(data) -> bytes:
+    """Serializes `data` as compact JSON with orjson."""
+    return orjson.dumps(data, option=orjson.OPT_NON_STR_KEYS)
+
+
+def _region_types_key(region_types: list[str] | None) -> str:
+    """Concatenates the region types, returns "all" if the list in None."""
+    return "_".join(region_types) if region_types is not None else "all"
 
 
 def _hash_file(file_path: str, chunk_size: int = 8192) -> str:

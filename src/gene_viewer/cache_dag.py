@@ -1,8 +1,8 @@
 import hashlib
-import json
 from collections import defaultdict
 from pathlib import Path
 
+import orjson
 import zstandard as zstd
 
 from gene_viewer.processor import Processor
@@ -45,23 +45,25 @@ class ProcessorNode:
 class CachedNode:
     cache_id: str = ""
 
-    _last_index_id: str = None
-    _last_index_data: any = None
-
     def __init__(self, dir_path: Path, type: str):
         self.dir_path = dir_path
         self.type = type
+        # opened on the first cache read and kept for all following genes
+        self._cache_index: dict[str, dict[str, int]] | None = None
+        self._blob_file = None
+        self._decompressor = zstd.ZstdDecompressor()
+
+    @property
+    def _cache_dir_path(self) -> Path:
+        return self.dir_path / f"{self.type}_cache" / self.cache_id
 
     def _load_cached_gene_ids(self) -> set[str]:
-        cache_metadata_path = (
-            self.dir_path / f"{self.type}_cache" / self.cache_id / "_metadata.json"
-        )
-        if cache_metadata_path.exists():
-            with open(cache_metadata_path, "r") as f:
-                metadata = json.load(f)
-                return set(metadata.get("genes_cached", []))
-        else:
+        cache_metadata_path = self._cache_dir_path / "_metadata.json"
+        if not cache_metadata_path.exists():
             return set()
+        with open(cache_metadata_path, "rb") as f:
+            metadata = orjson.loads(f.read())
+        return set(metadata.get("genes_cached", []))
 
     def _load_cached_gene_data(
         self, gene_id: str, return_ref: bool = False
@@ -69,27 +71,21 @@ class CachedNode:
         if return_ref:
             return {"_ref": self.cache_id}
 
-        ref_dir_path = self.dir_path / f"{self.type}_cache" / self.cache_id
-        if ref_dir_path.exists():
-            if self._last_index_id == self.cache_id:
-                index = self._last_index_data
-            else:
-                with open(ref_dir_path / "_index.json", "r") as index_file:
-                    index = json.load(index_file)
-                    self._last_index_id = self.cache_id
-                    self._last_index_data = index
-            gene_info = index.get(gene_id)
-            gene_offset = gene_info["offset"]
-            gene_length = gene_info["length"]
-            with open(ref_dir_path / "data.blob", "rb") as blob_file:
-                blob_file.seek(gene_offset)
-                cache_data = zstd.ZstdDecompressor().decompress(
-                    blob_file.read(gene_length)
-                )
+        if self._blob_file is None:
+            if not self._cache_dir_path.exists():
+                return {}
+            with open(self._cache_dir_path / "_index.json", "rb") as index_file:
+                self._cache_index = orjson.loads(index_file.read())
+            self._blob_file = open(self._cache_dir_path / "data.blob", "rb")
 
-            return json.loads(cache_data)
-        else:
-            return {}
+        gene_info = self._cache_index[gene_id]
+        self._blob_file.seek(gene_info["offset"])
+        compressed_data = self._blob_file.read(gene_info["length"])
+        return orjson.loads(self._decompressor.decompress(compressed_data))
+
+    def __del__(self):
+        if self._blob_file is not None:
+            self._blob_file.close()
 
 
 class DataNode(CachedNode):

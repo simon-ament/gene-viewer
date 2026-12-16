@@ -11,6 +11,7 @@ from typing import Literal
 import zstandard as zstd
 
 from gene_viewer.cache_dag import DataNode, LoaderNode, ProcessorNode
+from gene_viewer.helpers import _to_json
 from gene_viewer.loader.probes_loader import ProbesLoaderManual
 from gene_viewer.loader.regions_loader import RegionsLoader
 from gene_viewer.loader.sequences_loader import SequencesLoader
@@ -315,13 +316,14 @@ class GeneViewer:
 
         viewer_dir = create_viewer_dir(dir_path, self.viewer_id)
 
-        cctx = zstd.ZstdCompressor(level=3)
+        cctx = zstd.ZstdCompressor(level=1)
 
-        for gene_id in gene_ids_to_process:
-            if gene_id not in all_gene_locations_by_gene:
-                continue  # Skip genes that are not found in the gene locations
-
-            gene_location = all_gene_locations_by_gene[gene_id]
+        # genome order keeps reads from the input files mostly sequential
+        locations_to_process = sort_gene_locations(
+            gene_ids_to_process, all_gene_locations_by_gene
+        )
+        for gene_location in locations_to_process:
+            gene_id = gene_location.id
 
             if gene_id in gene_ids_to_visualize:
                 gene = asdict(gene_location)
@@ -346,8 +348,7 @@ class GeneViewer:
                 if "_ref" in cache_data:
                     # If the data is cached already, we don't need to store it again
                     continue
-                serialized_data = json.dumps(cache_data).encode("utf-8")
-                compressed_data = cctx.compress(serialized_data)
+                compressed_data = cctx.compress(_to_json(cache_data))
                 offset = blobs[output_type].tell()
                 length = len(compressed_data)
                 blobs[output_type].write(compressed_data)
@@ -404,7 +405,11 @@ class GeneViewer:
 
         self._write_json(
             {
-                "gene_list": list(gene_ids_to_visualize),
+                "gene_list": [
+                    location.id
+                    for location in locations_to_process
+                    if location.id in gene_ids_to_visualize
+                ],
                 "last_accessed": datetime.now().isoformat(),
             },
             viewer_dir / "_metadata.json",
@@ -441,9 +446,12 @@ class GeneViewer:
         ### 3. Generate and save raw gene data for all genes in the gene lists.
         viewer_dir = create_viewer_dir(dir_path, self.viewer_id)
 
-        for gene_id in gene_ids_to_visualize:
-            gene_data = self._get_gene_data(all_gene_locations_by_gene[gene_id])
-            gene = asdict(all_gene_locations_by_gene[gene_id])
+        locations_to_visualize = sort_gene_locations(
+            gene_ids_to_visualize, all_gene_locations_by_gene
+        )
+        for gene_location in locations_to_visualize:
+            gene_data = self._get_gene_data(gene_location)
+            gene = asdict(gene_location)
             gene.update(
                 species=self.species,
                 source=self.source,
@@ -455,12 +463,12 @@ class GeneViewer:
 
             self._write_json(
                 gene,
-                viewer_dir / f"{gene_id}.json",
+                viewer_dir / f"{gene_location.id}.json",
             )
 
         self._write_json(
             {
-                "gene_list": list(gene_ids_to_visualize),
+                "gene_list": [location.id for location in locations_to_visualize],
                 "last_accessed": datetime.now().isoformat(),
             },
             viewer_dir / "_metadata.json",
@@ -647,10 +655,9 @@ class GeneViewer:
         return gene_data
 
     def _write_json(self, data, file_path: Path):
-        """Writes data to a JSON file at the specified file path."""
-        file_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(file_path, "w") as f:
-            json.dump(data, f, indent=4)
+        """Writes data as compact JSON. The parent directory must already exist."""
+        with open(file_path, "wb") as f:
+            f.write(_to_json(data))
 
 
 def load_gene_locations_from_loaders(viewer, genes_with_probes: set):
@@ -679,6 +686,20 @@ def flatten_gene_locations(gene_locations):
         for location in locations:
             gene_locations_flattened[location.id] = location
     return gene_locations_flattened
+
+
+def sort_gene_locations(
+    gene_ids: set[str], gene_locations_by_gene: dict[str, GeneLocation]
+) -> list[GeneLocation]:
+    """Returns a list of the gene locations sorted by sequence and position"""
+    locations = [
+        gene_locations_by_gene[gene_id]
+        for gene_id in gene_ids
+        if gene_id in gene_locations_by_gene
+    ]
+    return sorted(
+        locations, key=lambda location: (location.seq_id, location.start, location.id)
+    )
 
 
 def filter_gene_locations_by_ids(gene_locations, gene_ids):

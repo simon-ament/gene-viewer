@@ -79,6 +79,52 @@ def _get_GFF3_attribute(attributes: str | None, key: str) -> str | None:
     return attributes[value_start:value_end]
 
 
+def _split_feature_line(line: bytes, format_name: str) -> list[bytes]:
+    """Splits an undecoded GTF or GFF3 line into its 9 tab-separated fields."""
+    fields = line.strip().split(b"\t")
+    if len(fields) != 9:
+        raise ValueError(
+            f"Invalid {format_name} line: must have 9 fields: {line.strip()!r}"
+        )
+    return fields
+
+
+def _decode_optional(field: bytes) -> str | None:
+    """Decodes a GTF or GFF3 column, where "." means the value is missing."""
+    return None if field == b"." else field.decode()
+
+
+def _get_GTF_attribute_bytes(attributes: bytes, key: bytes) -> bytes | None:
+    """Like `_get_GTF_attribute`, for an undecoded attribute column."""
+    key_pattern = key + b' "'
+    start_index = attributes.find(key_pattern)
+    if start_index == -1:
+        return None
+    value_start = start_index + len(key_pattern)
+    value_end = attributes.find(b'"', value_start)
+    if value_end == -1:
+        return None
+    return attributes[value_start:value_end]
+
+
+def _get_GFF3_attribute_bytes(attributes: bytes, key: bytes) -> bytes | None:
+    """Like `_get_GFF3_attribute`, for an undecoded attribute column."""
+    key_pattern = key + b"="
+    # only match whole keys, so "ID" does not match inside "gene_ID"
+    if attributes.startswith(key_pattern):
+        value_start = len(key_pattern)
+    else:
+        key_start = attributes.find(b";" + key_pattern)
+        if key_start == -1:
+            return None
+        value_start = key_start + 1 + len(key_pattern)
+    # the value ends at the next semicolon or at the end of the string
+    value_end = attributes.find(b";", value_start)
+    if value_end == -1:
+        return attributes[value_start:]
+    return attributes[value_start:value_end]
+
+
 def _parse_BED_line(line: str) -> dict:
     """Parses a single line of a BED file and returns a dictionary of its fields."""
     fields = line.strip().split("\t")

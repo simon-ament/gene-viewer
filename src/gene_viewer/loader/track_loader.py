@@ -90,7 +90,7 @@ class TrackLoaderGTF(TrackLoader):
     @property
     def cache_id(self):
         if self._cache_id_str is None:
-            self._cache_id_str = f"{_hash_file(self._gtf_file_path)}_{self._opacity_from_score}_{self._max_score}"
+            self._cache_id_str = f"{_hash_file(self._gtf_file_path)}_{self._opacity_from_score}_{self._max_score}_{self._gene_id_attribute}_{self._feature_types}"
         return self._cache_id_str
 
     def _lazy_init(self):
@@ -102,6 +102,7 @@ class TrackLoaderGTF(TrackLoader):
         self._gtf_file_index = GTFFileIndex(
             self._gtf_file_path,
             self._gene_id_attribute,
+            feature_types=self._feature_types,  # filter features by type if specified
             gene_list=set(gene_list),
             collect_gene_locations=True,
         )
@@ -110,9 +111,6 @@ class TrackLoaderGTF(TrackLoader):
         super().load_gene(gene)
         track = []
         for feature in self._gtf_file_index.get(gene.id, default=[]):
-            type_ = feature["feature"]
-            if self._feature_types is not None and type_ not in self._feature_types:
-                continue
             start = feature["start"]  # 1-based start position
             end = feature["end"]  # 1-based end position
             score = feature["score"] or 1.0
