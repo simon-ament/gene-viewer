@@ -8,9 +8,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Literal
 
-import zstandard as zstd
-
-from gene_viewer.cache_dag import DataNode, LoaderNode, ProcessorNode
+from gene_viewer.cache_dag import BlobWriter, DataNode, LoaderNode, ProcessorNode
 from gene_viewer.helpers import _to_json
 from gene_viewer.loader.probes_loader import ProbesLoaderManual
 from gene_viewer.loader.regions_loader import RegionsLoader
@@ -301,8 +299,7 @@ class GeneViewer:
         )
 
         ### 4. Evaluate Cache DAG and write data to disk
-        blobs = {}
-        indices = {}
+        blob_writers = {}
         for output_type in self.loaders:
             blob_location = (
                 dir_path
@@ -311,12 +308,9 @@ class GeneViewer:
                 / "data.blob"
             )
             blob_location.parent.mkdir(parents=True, exist_ok=True)
-            blobs[output_type] = open(blob_location, "ab")
-            indices[output_type] = {}
+            blob_writers[output_type] = BlobWriter(blob_location)
 
         viewer_dir = create_viewer_dir(dir_path, self.viewer_id)
-
-        cctx = zstd.ZstdCompressor(level=1)
 
         # genome order keeps reads from the input files mostly sequential
         locations_to_process = sort_gene_locations(
@@ -348,17 +342,10 @@ class GeneViewer:
                 if "_ref" in cache_data:
                     # If the data is cached already, we don't need to store it again
                     continue
-                compressed_data = cctx.compress(_to_json(cache_data))
-                offset = blobs[output_type].tell()
-                length = len(compressed_data)
-                blobs[output_type].write(compressed_data)
-                indices[output_type][gene_id] = {
-                    "offset": offset,
-                    "length": length,
-                }
+                blob_writers[output_type].add(gene_id, _to_json(cache_data))
 
         for output_type in self.loaders:
-            blobs[output_type].close()
+            new_index_entries = blob_writers[output_type].close()
             index_location = (
                 dir_path
                 / f"{output_type}_cache"
@@ -368,9 +355,9 @@ class GeneViewer:
             if index_location.exists():
                 with open(index_location, "r") as f:
                     index_content = json.load(f)
-                    index_content.update(indices[output_type])
+                    index_content.update(new_index_entries)
             else:
-                index_content = indices[output_type]
+                index_content = new_index_entries
             self._write_json(index_content, index_location)
 
             metadata_path = (

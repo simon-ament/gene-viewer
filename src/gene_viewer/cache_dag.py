@@ -1,8 +1,8 @@
 import hashlib
+import json
 from collections import defaultdict
 from pathlib import Path
 
-import orjson
 import zstandard as zstd
 
 from gene_viewer.processor import Processor
@@ -11,6 +11,61 @@ from gene_viewer.types import GeneLocation
 
 def hash(string: str) -> str:
     return hashlib.sha256(string.encode()).hexdigest()
+
+
+class BlobWriter:
+    """Writes serialized gene data to a blob file, compressing it in batches."""
+
+    COMPRESSION_LEVEL = 1
+    # a batch is compressed once either limit is reached; they bound memory use
+    MAX_BATCH_ITEMS = 1024
+    MAX_BATCH_BYTES = 64 * 1024 * 1024
+
+    def __init__(self, blob_path: Path):
+        self._blob_file = open(blob_path, "ab")
+        self._compressor = zstd.ZstdCompressor(level=self.COMPRESSION_LEVEL)
+        self._index: dict[str, dict[str, int]] = {}
+        self._batch_gene_ids: list[str] = []
+        self._batch_data: list[bytes] = []
+        self._batch_bytes = 0
+
+    def add(self, gene_id: str, data: bytes):
+        """Queues the serialized data of a gene; it is written with its batch."""
+        self._batch_gene_ids.append(gene_id)
+        # Store an exact-size copy: some serializers (e.g. orjson) return bytes
+        # whose memory block is many times their length, and a batch holds many of
+        # them. bytes(data) would return the same object, so copy via memoryview.
+        self._batch_data.append(memoryview(data).tobytes())
+        self._batch_bytes += len(data)
+        if (
+            len(self._batch_data) >= self.MAX_BATCH_ITEMS
+            or self._batch_bytes >= self.MAX_BATCH_BYTES
+        ):
+            self._write_batch()
+
+    def close(self) -> dict[str, dict[str, int]]:
+        """Writes the last batch and returns the offset and length of every gene added."""
+        self._write_batch()
+        self._blob_file.close()
+        return self._index
+
+    def _write_batch(self):
+        for gene_id, compressed in zip(
+            self._batch_gene_ids, self._compress(self._batch_data)
+        ):
+            offset = self._blob_file.tell()
+            self._blob_file.write(compressed)
+            self._index[gene_id] = {"offset": offset, "length": len(compressed)}
+        self._batch_gene_ids.clear()
+        self._batch_data.clear()
+        self._batch_bytes = 0
+
+    def _compress(self, batch: list[bytes]):
+        if not batch:
+            return []
+        if zstd.backend == "cext":  # the batch API exists only in the C backend
+            return self._compressor.multi_compress_to_buffer(batch, threads=-1)
+        return [self._compressor.compress(data) for data in batch]
 
 
 class ProcessorNode:
@@ -62,7 +117,7 @@ class CachedNode:
         if not cache_metadata_path.exists():
             return set()
         with open(cache_metadata_path, "rb") as f:
-            metadata = orjson.loads(f.read())
+            metadata = json.load(f)
         return set(metadata.get("genes_cached", []))
 
     def _load_cached_gene_data(
@@ -75,13 +130,13 @@ class CachedNode:
             if not self._cache_dir_path.exists():
                 return {}
             with open(self._cache_dir_path / "_index.json", "rb") as index_file:
-                self._cache_index = orjson.loads(index_file.read())
+                self._cache_index = json.load(index_file)
             self._blob_file = open(self._cache_dir_path / "data.blob", "rb")
 
         gene_info = self._cache_index[gene_id]
         self._blob_file.seek(gene_info["offset"])
         compressed_data = self._blob_file.read(gene_info["length"])
-        return orjson.loads(self._decompressor.decompress(compressed_data))
+        return json.loads(self._decompressor.decompress(compressed_data))
 
     def __del__(self):
         if self._blob_file is not None:
