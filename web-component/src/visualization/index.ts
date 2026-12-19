@@ -117,6 +117,8 @@ class GeneViewerVisualization {
 
   private transform = d3.zoomIdentity;
 
+  private pendingFrame: number | null = null; // scheduled rescale
+
   /**
    * Creates a new GeneViewerVisualization instance and initializes the visualization.
    *
@@ -206,13 +208,38 @@ class GeneViewerVisualization {
         forwardMouseDrag(sourceEvent, this.context.plot.node()!);
       }
     }
-    this.rescale();
+
+    if (sourceEvent) {
+      // input events can fire several times per frame
+      this.scheduleRescale();
+    } else {
+      // zoom transitions already run once per frame
+      this.rescale();
+    }
+  }
+
+  // Rescales in the next animation frame, at most once per frame.
+  private scheduleRescale() {
+    this.pendingFrame ??= requestAnimationFrame(() => {
+      this.pendingFrame = null;
+      this.rescale();
+    });
+  }
+
+  private cancelRescale() {
+    if (this.pendingFrame !== null) {
+      cancelAnimationFrame(this.pendingFrame);
+      this.pendingFrame = null;
+    }
   }
 
   // Updates all zoom-dependent elements for the current zoom transform.
   private rescale() {
+    this.cancelRescale(); // a scheduled rescale would do the same work again
     const zx = this.transform.rescaleX(this.context.xScale);
-    this.layers.forEach(layer => layer.rescale?.(zx, this.state));
+    this.layers.forEach(layer =>
+      layer.rescale?.(zx, this.transform, this.state),
+    );
   }
 
   // Smoothly zooms and pans to center the given probes.
@@ -284,6 +311,7 @@ class GeneViewerVisualization {
    * Cleans up the visualization by removing all SVG elements and tooltips, and clearing the context for the given element.
    */
   public destroy() {
+    this.cancelRescale();
     this.context.svg.selectAll('*').remove();
     this.context.tooltip.remove();
   }

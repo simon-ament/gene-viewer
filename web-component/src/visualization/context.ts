@@ -28,5 +28,6 @@ export type ViewState = {
 export interface Layer {
   showProbesets?(state: ViewState): void; // visible probesets changed
   select?(state: ViewState): void; // selection changed
-  rescale?(zx: XScale, state: ViewState): void; // zoomed or panned
+  // zoomed or panned: zx is the zoomed scale, transform the zoom itself
+  rescale?(zx: XScale, transform: d3.ZoomTransform, state: ViewState): void;
 }

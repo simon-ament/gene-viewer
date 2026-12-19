@@ -6,7 +6,7 @@ import {
 } from '../helpers.js';
 import { TRANSCRIPT_HEIGHT, TRANSCRIPT_MARKER_WIDTH } from '../layout.js';
 import { drawRowLabels } from '../row-labels.js';
-import { span } from '../scale.js';
+import { placeSpan, stretchX } from '../scale.js';
 import { attachTooltip } from '../tooltip.js';
 import type { Region } from '../types.js';
 import { drawStrandArrows } from './strand-arrows.js';
@@ -20,49 +20,68 @@ export const createTranscriptsLayer = (
   context: VisualizationContext,
 ): Layer => {
   const { gene, layout, xScale, regionMap } = context;
-  const group = context.plot.append('g').attr('class', 'genomic-regions');
   const transcriptNames = Object.keys(gene.regions);
+  const rowY = (index: number) => `translate(0, ${layout.transcriptY(index)})`;
+
+  // Regions are drawn once and stretched when zooming,
+  // strand arrows and markers are drawn on top without stretching.
+  const regionsGroup = context.plot
+    .append('g')
+    .attr('class', 'genomic-regions');
+  const overlaysGroup = context.plot
+    .append('g')
+    .attr('class', 'transcript-overlays');
 
   transcriptNames.forEach((transcriptName, index) => {
-    const transcriptGroup = group
+    const regions = gene.regions[transcriptName];
+    const tooltipHTML = (d: Region) =>
+      regionTooltipHTML(d, transcriptName, context);
+
+    const row = regionsGroup
       .append('g')
       .attr('class', 'transcript')
-      .attr('transform', `translate(0, ${layout.transcriptY(index)})`);
+      .attr('transform', rowY(index));
 
-    const regions = transcriptGroup
-      .selectAll('g')
-      .data(gene.regions[transcriptName])
-      .join('g')
-      .attr('class', 'genomic-region')
-      .attr('transform', d => `translate(${span(xScale, d).x}, 0)`)
-      .call(attachTooltip, context, (d: Region) =>
-        regionTooltipHTML(d, transcriptName, context),
-      );
-
-    regions
-      .append('rect')
+    row
+      .selectAll('rect.region-rect')
+      .data(regions)
+      .join('rect')
       .attr('class', 'region-rect')
-      .attr('width', d => span(xScale, d).width)
-      .attr('height', regionHeight)
-      .attr('x', 0)
+      .call(placeSpan, xScale)
       .attr('y', d => (TRANSCRIPT_HEIGHT - regionHeight(d)) / 2)
-      .attr('fill', d => regionMap[d.type || 'unknown'].color || 'lightgray');
+      .attr('height', regionHeight)
+      .attr('fill', d => regionMap[d.type || 'unknown'].color || 'lightgray')
+      .call(attachTooltip, context, tooltipHTML);
 
-    // Taller transparent rect, so that thin introns are easy to hover
-    regions
-      .append('rect')
+    // Taller transparent rects, so that thin introns are easy to hover
+    row
+      .selectAll('rect.region-hover-pad')
+      .data(regions.filter(d => d.type === 'intron'))
+      .join('rect')
       .attr('class', 'region-hover-pad')
-      .attr('width', d => span(xScale, d).width)
-      .attr('height', TRANSCRIPT_HEIGHT / 2)
-      .attr('x', 0)
+      .call(placeSpan, xScale)
       .attr('y', TRANSCRIPT_HEIGHT / 4)
-      .attr('fill', 'transparent');
+      .attr('height', TRANSCRIPT_HEIGHT / 2)
+      .attr('fill', 'transparent')
+      .call(attachTooltip, context, tooltipHTML);
 
-    regions.append('g').attr('class', 'strand-arrows');
+    const overlay = overlaysGroup
+      .append('g')
+      .attr('class', 'transcript-overlay')
+      .attr('transform', rowY(index));
+
+    overlay
+      .append('path')
+      .datum(regions)
+      .attr('class', 'strand-arrows')
+      .attr('transform', `translate(0, ${TRANSCRIPT_HEIGHT / 2})`)
+      .attr('stroke', 'white')
+      .attr('fill', 'none')
+      .attr('pointer-events', 'none'); // let the regions below show their tooltip
 
     // Marks whether the transcript is covered by the selected probes
     if (transcriptName !== 'unknown') {
-      transcriptGroup
+      overlay
         .append('rect')
         .datum(transcriptName)
         .attr('class', 'transcript-marker')
@@ -88,11 +107,12 @@ export const createTranscriptsLayer = (
       .filter(row => row.name !== 'unknown'),
   );
 
-  const regions = group.selectAll<SVGGElement, Region>('.genomic-region');
-  const regionRects = group.selectAll<SVGRectElement, Region>(
-    '.region-rect, .region-hover-pad',
+  const arrows = overlaysGroup.selectAll<SVGPathElement, Region[]>(
+    '.strand-arrows',
   );
-  const markers = group.selectAll<SVGRectElement, string>('.transcript-marker');
+  const markers = overlaysGroup.selectAll<SVGRectElement, string>(
+    '.transcript-marker',
+  );
 
   return {
     select: ({ selection }) => {
@@ -110,10 +130,9 @@ export const createTranscriptsLayer = (
         .attr('display', selection.probeIds.length > 0 ? 'block' : 'none');
     },
 
-    rescale: zx => {
-      regions.attr('transform', d => `translate(${span(zx, d).x}, 0)`);
-      regionRects.attr('width', d => span(zx, d).width);
-      drawStrandArrows(regions, zx, layout.scaleFactor);
+    rescale: (zx, transform) => {
+      regionsGroup.attr('transform', stretchX(transform));
+      drawStrandArrows(arrows, zx, layout.scaleFactor);
     },
   };
 };

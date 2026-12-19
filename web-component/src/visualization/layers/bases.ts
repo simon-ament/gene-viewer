@@ -1,6 +1,7 @@
 import type {
   GroupSelection,
   Layer,
+  ViewState,
   VisualizationContext,
 } from '../context.js';
 import {
@@ -9,6 +10,7 @@ import {
   type Base,
 } from '../helpers.js';
 import { showsBases, type XScale } from '../scale.js';
+import type { Probe } from '../types.js';
 
 const drawBases = (
   parent: GroupSelection,
@@ -37,24 +39,29 @@ export const createBasesLayer = (context: VisualizationContext): Layer => {
   const probeGroup = group.append('g').attr('class', 'probe-bases');
   const bindingGroup = group.append('g').attr('class', 'bindings');
 
-  return {
-    rescale: (zx, { visibleProbesetIds, selection }) => {
-      const [start, end] = zx.domain();
-      const from = Math.floor(start);
-      const to = Math.ceil(end);
+  // Probes whose bases are shown: the selected ones, or all visible ones
+  let probes: Probe[] = [];
+  const updateProbes = ({ visibleProbesetIds, selection }: ViewState) => {
+    const selected = new Set(selection.probeIds);
+    probes = visibleProbesetIds
+      .flatMap(probesetId => gene.probes[probesetId])
+      .filter(probe => selected.size === 0 || selected.has(probe.id));
+  };
 
-      const referenceBases = showsBases(zx, layout.scaleFactor)
-        ? collectReferenceBases(gene, from, to)
-        : [];
-      // all probes of the visible probesets, or only the selected ones
-      const probes = visibleProbesetIds
-        .flatMap(probesetId => gene.probes[probesetId])
-        .filter(
-          probe =>
-            selection.probeIds.length === 0 ||
-            selection.probeIds.includes(probe.id),
-        );
-      const probeBases = collectProbeBases(probes, referenceBases, from, to);
+  return {
+    showProbesets: updateProbes,
+    select: updateProbes,
+
+    rescale: zx => {
+      let referenceBases: Base[] = [];
+      let probeBases: Base[] = [];
+      if (showsBases(zx, layout.scaleFactor)) {
+        const [start, end] = zx.domain();
+        const from = Math.floor(start);
+        const to = Math.ceil(end);
+        referenceBases = collectReferenceBases(gene, from, to);
+        probeBases = collectProbeBases(probes, referenceBases, from, to);
+      }
 
       drawBases(referenceGroup, referenceBases, zx, layout.referenceBasesY);
       drawBases(probeGroup, probeBases, zx, layout.probeBasesY);

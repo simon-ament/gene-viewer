@@ -35,3 +35,8 @@ export const visibleRange = (zx: XScale) => {
 // Single bases are shown when at most 120 bases (at scale factor 1) are visible.
 export const showsBases = (zx: XScale, scaleFactor: number) =>
   visibleRange(zx) <= 120 / scaleFactor;
+
+// Stretches content drawn with the base scale to the zoomed scale (x only).
+// Only for content without strokes or text, as those would be stretched, too.
+export const stretchX = ({ x, k }: d3.ZoomTransform) =>
+  `translate(${x}, 0) scale(${k}, 1)`;

@@ -191,6 +191,9 @@ export const collectProbeBases = (
     probe => probe.end >= start && probe.start <= end,
   );
   visibleProbes.sort((a, b) => a.start - b.start);
+  const referenceChars = new Map(
+    referenceBases.map(base => [base.position, base.char]),
+  );
   let collectingPosition = start;
   const bases: Base[] = [];
 
@@ -205,12 +208,9 @@ export const collectProbeBases = (
     // Start collecting from the max of current collecting position or probe start
     const probeStartPos = Math.max(collectingPosition, probe.start);
     for (let pos = probeStartPos; pos <= probe.end && pos <= end; pos += 1) {
-      const referenceBase = referenceBases.find(base => base.position === pos);
-      if (referenceBase) {
-        bases.push({
-          char: complementBase(referenceBase.char),
-          position: pos,
-        });
+      const referenceChar = referenceChars.get(pos);
+      if (referenceChar !== undefined) {
+        bases.push({ char: complementBase(referenceChar), position: pos });
       }
     }
     collectingPosition = probe.end + 1;

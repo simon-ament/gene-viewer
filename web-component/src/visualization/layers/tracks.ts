@@ -2,11 +2,12 @@ import type { Layer, VisualizationContext } from '../context.js';
 import { featureTooltipHTML } from '../helpers.js';
 import { TRACK_HEIGHT } from '../layout.js';
 import { drawRowLabels } from '../row-labels.js';
-import { placeSpan } from '../scale.js';
+import { placeSpan, stretchX } from '../scale.js';
 import { attachTooltip } from '../tooltip.js';
 import type { Feature } from '../types.js';
 
-// Custom tracks (e.g. from BED files), one row per track below the transcripts
+// Custom tracks (e.g. from BED files), one row per track below the transcripts.
+// Features are drawn once and stretched when zooming.
 export const createTracksLayer = (context: VisualizationContext): Layer => {
   const { gene, layout, xScale } = context;
   const group = context.plot.append('g').attr('class', 'tracks');
@@ -39,10 +40,9 @@ export const createTracksLayer = (context: VisualizationContext): Layer => {
     })),
   );
 
-  const features = group.selectAll<SVGRectElement, Feature>('.track-feature');
   return {
-    rescale: zx => {
-      features.call(placeSpan, zx);
+    rescale: (_, transform) => {
+      group.attr('transform', stretchX(transform));
     },
   };
 };
