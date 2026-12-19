@@ -1,5 +1,13 @@
-import type { Region, Regions, Probe, Gene, Probes, Feature } from './types.js';
-import { VisualizationContext } from './index.js';
+import type {
+  Region,
+  Regions,
+  Probe,
+  Gene,
+  Probes,
+  Feature,
+  ProbeSelection,
+} from './types.js';
+import type { VisualizationContext } from './context.js';
 
 export type ProbePosition = {
   start: number;
@@ -81,6 +89,12 @@ export const featureTooltipHTML = (feature: Feature, trackName: string) =>
   `Track: ${trackName}<br>${
     feature.description ? `Description: ${feature.description}` : ''
   }`;
+
+// Probes of all probesets that are part of the selection.
+export const getSelectedProbes = (probes: Probes, selection: ProbeSelection) =>
+  Object.values(probes)
+    .flat()
+    .filter(probe => selection.probeIds.includes(probe.id));
 
 /**
  * Calculates the spacing between arrows in the visualization based on the visible range of the region, avoiding overcrowding.

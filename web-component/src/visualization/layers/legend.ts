@@ -1,8 +1,9 @@
 import * as d3 from 'd3';
-import { Gene, ProbeSelection } from './types.js';
-import { PADDING_TOP, VisualizationContext } from './index.js';
+import type { Gene, ProbeSelection } from '../types.js';
+import type { Layer, VisualizationContext } from '../context.js';
+import { PADDING_TOP } from '../layout.js';
 
-export const drawHeader = (
+const drawHeader = (
   headerGroup: d3.Selection<SVGGElement, unknown, null, unknown>,
   gene: Gene,
 ) => {
@@ -42,7 +43,7 @@ export const drawHeader = (
     .text(`Strand: ${gene.strand}`);
 };
 
-export const drawFooter = (
+const drawFooter = (
   footerGroup: d3.Selection<SVGGElement, unknown, null, unknown>,
   gene: Gene,
   selection: ProbeSelection,
@@ -54,7 +55,7 @@ export const drawFooter = (
   // Legend group for probe types and region types
   footerGroup.attr(
     'transform',
-    `translate(0, ${context.height + PADDING_TOP + 30})`,
+    `translate(0, ${context.layout.height + PADDING_TOP + 30})`,
   );
 
   footerGroup
@@ -148,4 +149,17 @@ export const drawFooter = (
 
     widthOffset += regionText.node()!.getBBox().width + 20;
   }
+};
+
+// Gene information above the plot, and a color legend below it
+export const createLegendLayer = (context: VisualizationContext): Layer => {
+  const header = context.svg.append('g').attr('class', 'header');
+  const footer = context.svg.append('g').attr('class', 'footer');
+  drawHeader(header, context.gene);
+
+  return {
+    select: ({ selection }) => {
+      drawFooter(footer, context.gene, selection, context);
+    },
+  };
 };

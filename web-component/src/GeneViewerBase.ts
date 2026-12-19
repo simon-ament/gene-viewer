@@ -39,6 +39,18 @@ export class GeneViewerBase extends LitElement {
       user-select: none;
     }
 
+    #region-tooltip {
+      position: absolute;
+      z-index: 2000;
+      padding: 5px;
+      border: 1px solid var(--border-color);
+      border-radius: 5px;
+      box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.1);
+      background-color: var(--background-color);
+      pointer-events: none;
+      opacity: 0;
+    }
+
     .export-button {
       background-color: var(--controls-background-color);
       color: var(--text-color);
