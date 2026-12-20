@@ -1,153 +1,140 @@
 import * as d3 from 'd3';
 import type { Gene, ProbeSelection } from '../types.js';
-import type { Layer, VisualizationContext } from '../context.js';
+import type { Layer, ViewState, VisualizationContext } from '../context.js';
 import { PADDING_TOP } from '../layout.js';
 
-const drawHeader = (
-  headerGroup: d3.Selection<SVGGElement, unknown, null, unknown>,
-  gene: Gene,
+type Group = d3.Selection<SVGGElement, unknown, null, unknown>;
+
+type LegendItem = { label: string; color: string };
+
+const ROW_HEIGHT = 15;
+
+// Appends a text line at the given y position
+const addText = (
+  group: Group,
+  y: number,
+  text: string,
+  fontSize = '10px',
+  bold = false,
+) =>
+  group
+    .append('text')
+    .attr('y', y)
+    .attr('font-size', fontSize)
+    .attr('font-weight', bold ? 'bold' : null)
+    .attr('fill', 'var(--text-color, #000)')
+    .text(text);
+
+// Draws a titled row of colored legend items
+const drawLegendRow = (
+  group: Group,
+  y: number,
+  title: string,
+  className: string,
+  items: LegendItem[],
 ) => {
-  // Legend group for probe types and region types
+  addText(group, y, title, '10px', true);
+
+  let widthOffset = 0;
+  for (const { label, color } of items) {
+    const item = group
+      .append('g')
+      .attr('class', className)
+      .attr('transform', `translate(${50 + widthOffset}, ${y})`);
+
+    item
+      .append('rect')
+      .attr('y', -6)
+      .attr('width', 6)
+      .attr('height', 6)
+      .attr('fill', color);
+
+    const text = item
+      .append('text')
+      .attr('x', 10)
+      .attr('font-size', '10px')
+      .attr('fill', 'var(--text-color, #000)')
+      .text(label);
+
+    widthOffset += text.node()!.getBBox().width + 20;
+  }
+};
+
+const drawHeader = (headerGroup: Group, gene: Gene) => {
   headerGroup.attr('transform', `translate(0, 15)`);
 
-  // Header for legend (gene name, species, source)
-  headerGroup
-    .append('text')
-    .attr('y', 0)
-    .attr('font-size', '20px')
-    .attr('font-weight', 'bold')
-    .attr('fill', 'var(--text-color, #000)')
-    .text(`Gene: ${gene.id}`);
+  addText(headerGroup, 0, `Gene: ${gene.id}`, '20px', true);
+  addText(
+    headerGroup,
+    15,
+    `Species: ${gene.species || 'N/A'} | Source: ${gene.source || 'N/A'}`,
+  );
+  addText(
+    headerGroup,
+    28,
+    `Location: ${gene.seq_id}:${gene.start}-${gene.end}`,
+  );
+  addText(headerGroup, 41, `Strand: ${gene.strand}`);
+};
 
-  headerGroup
-    .append('text')
-    .attr('y', 15)
-    .attr('font-size', '10px')
-    .attr('fill', 'var(--text-color, #000)')
-    .text(
-      `Species: ${gene.species || 'N/A'} | Source: ${gene.source || 'N/A'}`,
-    );
+const probeLegendItems = (selection: ProbeSelection): LegendItem[] => {
+  const items = [{ label: 'Probe', color: 'steelblue' }];
+  if (selection.probeIds.length > 0) {
+    items.push({ label: 'Selected Probe', color: 'orange' });
+    // TODO: allow automated detection of covered transcripts based on probe selection
+    items.push({
+      label: 'Transcript Covered by Selected Probe(s)',
+      color: '#22bd28',
+    });
+  }
+  return items;
+};
 
-  headerGroup
-    .append('text')
-    .attr('y', 28)
-    .attr('font-size', '10px')
-    .attr('fill', 'var(--text-color, #000)')
-    .text(`Location: ${gene.seq_id}:${gene.start}-${gene.end}`);
-
-  headerGroup
-    .append('text')
-    .attr('y', 41)
-    .attr('font-size', '10px')
-    .attr('fill', 'var(--text-color, #000)')
-    .text(`Strand: ${gene.strand}`);
+// Region types from the region map that occur in this gene
+const regionLegendItems = (
+  gene: Gene,
+  context: VisualizationContext,
+): LegendItem[] => {
+  const regions = Object.values(gene.regions ?? {});
+  return Object.keys(context.regionMap)
+    .filter(regionType =>
+      regions.some(transcriptRegions =>
+        transcriptRegions.some(region => region.type === regionType),
+      ),
+    )
+    .map(regionType => context.regionMap[regionType]);
 };
 
 const drawFooter = (
-  footerGroup: d3.Selection<SVGGElement, unknown, null, unknown>,
+  footerGroup: Group,
   gene: Gene,
-  selection: ProbeSelection,
+  { selection, visibleProbesetIds }: ViewState,
   context: VisualizationContext,
 ) => {
-  // remove any existing legend items
   footerGroup.selectAll('*').remove();
-
-  // Legend group for probe types and region types
   footerGroup.attr(
     'transform',
     `translate(0, ${context.layout.height + PADDING_TOP + 30})`,
   );
 
-  footerGroup
-    .append('text')
-    .attr('y', 0)
-    .attr('font-size', '10px')
-    .attr('font-weight', 'bold')
-    .attr('fill', 'var(--text-color, #000)')
-    .text('Probes:');
-
-  footerGroup
-    .append('text')
-    .attr('y', 15)
-    .attr('font-size', '10px')
-    .attr('font-weight', 'bold')
-    .attr('fill', 'var(--text-color, #000)')
-    .text('Regions:');
-
-  // create legend items for probes
-  const probeLegendItems = [
-    {
-      label: 'Probe',
-      color: 'steelblue',
-    },
-  ];
-  if (selection.probeIds.length > 0) {
-    probeLegendItems.push({
-      label: 'Selected Probe',
-      color: 'orange',
-    });
-    // TODO: allow automated detection of covered transcripts based on probe selection
-    probeLegendItems.push({
-      label: 'Transcript Covered by Selected Probe(s)',
-      color: '#22bd28',
-    });
-  }
-
-  let widthOffset = 0;
-  for (const probeLegendItem of probeLegendItems) {
-    const probeItem = footerGroup
-      .append('g')
-      .attr('class', 'probe-item')
-      .attr('transform', `translate(${50 + widthOffset}, 0)`);
-
-    probeItem
-      .append('rect')
-      .attr('y', -6)
-      .attr('width', 6)
-      .attr('height', 6)
-      .attr('fill', probeLegendItem.color);
-
-    const probeText = probeItem
-      .append('text')
-      .attr('x', 10)
-      .attr('font-size', '10px')
-      .attr('fill', 'var(--text-color, #000)')
-      .text(probeLegendItem.label);
-
-    widthOffset += probeText.node()!.getBBox().width + 20;
-  }
-
-  // create legend items for each region type
-  const visibleRegionTypes = Object.keys(context.regionMap).filter(
-    regionType =>
-      gene.regions &&
-      Object.values(gene.regions).some(regions =>
-        regions.some(region => region.type === regionType),
-      ),
+  let y = 0;
+  const hasProbes = visibleProbesetIds.some(
+    probesetId => gene.probes[probesetId]?.length > 0,
   );
+  if (hasProbes) {
+    drawLegendRow(
+      footerGroup,
+      y,
+      'Probes:',
+      'probe-item',
+      probeLegendItems(selection),
+    );
+    y += ROW_HEIGHT;
+  }
 
-  widthOffset = 0;
-  for (const regionType of visibleRegionTypes) {
-    const regionItem = footerGroup
-      .append('g')
-      .attr('class', 'region-item')
-      .attr('transform', `translate(${50 + widthOffset}, 15)`);
-
-    regionItem
-      .append('rect')
-      .attr('y', -6)
-      .attr('width', 6)
-      .attr('height', 6)
-      .attr('fill', context.regionMap[regionType].color);
-
-    const regionText = regionItem
-      .append('text')
-      .attr('x', 10)
-      .attr('font-size', '10px')
-      .attr('fill', 'var(--text-color, #000)')
-      .text(context.regionMap[regionType].label);
-
-    widthOffset += regionText.node()!.getBBox().width + 20;
+  const regionItems = regionLegendItems(gene, context);
+  if (regionItems.length > 0) {
+    drawLegendRow(footerGroup, y, 'Regions:', 'region-item', regionItems);
   }
 };
 
@@ -158,8 +145,8 @@ export const createLegendLayer = (context: VisualizationContext): Layer => {
   drawHeader(header, context.gene);
 
   return {
-    select: ({ selection }) => {
-      drawFooter(footer, context.gene, selection, context);
+    select: state => {
+      drawFooter(footer, context.gene, state, context);
     },
   };
 };

@@ -4,7 +4,7 @@ import {
   regionTooltipHTML,
   transcriptTooltipHTML,
 } from '../helpers.js';
-import { TRANSCRIPT_HEIGHT, TRANSCRIPT_MARKER_WIDTH } from '../layout.js';
+import { Layout, TRANSCRIPT_MARKER_WIDTH } from '../layout.js';
 import { drawRowLabels } from '../row-labels.js';
 import { placeSpan, stretchX } from '../scale.js';
 import { attachTooltip } from '../tooltip.js';
@@ -12,8 +12,10 @@ import type { Region } from '../types.js';
 import { drawStrandArrows } from './strand-arrows.js';
 
 // Exons etc. are drawn as thick bars, introns as thin lines.
-const regionHeight = (d: Region) =>
-  d.type === 'intron' ? TRANSCRIPT_HEIGHT / 10 : TRANSCRIPT_HEIGHT / 2;
+const regionHeight = (d: Region, layout: Layout) =>
+  d.type === 'intron'
+    ? layout.transcriptInnerHeight / 5
+    : layout.transcriptInnerHeight;
 
 // Genomic regions (exons, introns, ...), one row per transcript
 export const createTranscriptsLayer = (
@@ -48,8 +50,11 @@ export const createTranscriptsLayer = (
       .join('rect')
       .attr('class', 'region-rect')
       .call(placeSpan, xScale)
-      .attr('y', d => (TRANSCRIPT_HEIGHT - regionHeight(d)) / 2)
-      .attr('height', regionHeight)
+      .attr(
+        'y',
+        d => (layout.transcriptOuterHeight - regionHeight(d, layout)) / 2,
+      )
+      .attr('height', d => regionHeight(d, layout))
       .attr('fill', d => regionMap[d.type || 'unknown'].color || 'lightgray')
       .call(attachTooltip, context, tooltipHTML);
 
@@ -60,8 +65,8 @@ export const createTranscriptsLayer = (
       .join('rect')
       .attr('class', 'region-hover-pad')
       .call(placeSpan, xScale)
-      .attr('y', TRANSCRIPT_HEIGHT / 4)
-      .attr('height', TRANSCRIPT_HEIGHT / 2)
+      .attr('y', layout.transcriptOuterHeight / 4)
+      .attr('height', layout.transcriptOuterHeight / 2)
       .attr('fill', 'transparent')
       .call(attachTooltip, context, tooltipHTML);
 
@@ -74,7 +79,7 @@ export const createTranscriptsLayer = (
       .append('path')
       .datum(regions)
       .attr('class', 'strand-arrows')
-      .attr('transform', `translate(0, ${TRANSCRIPT_HEIGHT / 2})`)
+      .attr('transform', `translate(0, ${layout.transcriptOuterHeight / 2})`)
       .attr('stroke', 'white')
       .attr('fill', 'none')
       .attr('pointer-events', 'none'); // let the regions below show their tooltip
@@ -86,9 +91,9 @@ export const createTranscriptsLayer = (
         .datum(transcriptName)
         .attr('class', 'transcript-marker')
         .attr('x', 0)
-        .attr('y', TRANSCRIPT_HEIGHT * 0.05)
+        .attr('y', layout.transcriptOuterHeight * 0.05)
         .attr('width', TRANSCRIPT_MARKER_WIDTH)
-        .attr('height', TRANSCRIPT_HEIGHT * 0.9)
+        .attr('height', layout.transcriptOuterHeight * 0.9)
         .attr('fill', 'transparent')
         .call(attachTooltip, context, (d: string) =>
           transcriptTooltipHTML(d, gene.probes),
@@ -102,7 +107,7 @@ export const createTranscriptsLayer = (
     transcriptNames
       .map((name, index) => ({
         name,
-        y: layout.transcriptY(index) + TRANSCRIPT_HEIGHT / 2,
+        y: layout.transcriptY(index) + layout.transcriptOuterHeight / 2,
       }))
       .filter(row => row.name !== 'unknown'),
   );
