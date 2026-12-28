@@ -2,7 +2,7 @@ from gene_viewer.parser import _parse_ODT_fasta_header
 from Bio.Seq import Seq
 
 from gene_viewer.helpers import _hash_file, _region_types_key
-from gene_viewer.index import FastaFileIndex, ODTFastaFileIndex
+from gene_viewer.index import FastaFileIndex, ODTFastaFileIndex, GenbankFileIndex
 from gene_viewer.types import GeneLocation
 
 from .loader import Loader
@@ -113,3 +113,37 @@ def deduplicate_sequences(sequences):
         # else: fully contained sequence, skip it
 
     return deduplicated_sequences
+
+class SequencesLoaderGenbank(SequencesLoader):
+    def __init__(self, genbank_file_path: str, region_types: list[str] | None):
+        super().__init__()
+        self._genbank_file_path = genbank_file_path
+        self._region_types = region_types
+        self._cache_id_str = None
+
+    @property
+    def cache_id(self):
+        if self._cache_id_str is None:
+            self._cache_id_str = f"{_hash_file(self._genbank_file_path)}"
+        return self._cache_id_str
+
+    def _lazy_init(self):
+        if not self._gene_locations:
+            raise ValueError("Gene locations must be set before loading sequences.")
+        self._genbank_file_index = GenbankFileIndex(
+            self._genbank_file_path,
+            region_types=self._region_types,
+            gene_list=set(
+                gene.id for genes in self._gene_locations.values() for gene in genes
+            ),
+        )
+
+    def load_gene(self, gene: GeneLocation):
+        super().load_gene(gene)
+        sequence, _ = self._genbank_file_index.get(gene.id, default=(None, []))
+        if not sequence:
+            return []
+        if gene.strand == "-":
+            sequence = str(Seq(sequence).complement())
+        start = gene.start  # 1-based start position
+        return [{"start": start, "sequence": sequence}]

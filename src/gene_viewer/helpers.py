@@ -1,6 +1,7 @@
 import hashlib
 import json
 from collections import defaultdict
+from dataclasses import replace
 
 from gene_viewer.types import GeneLocation
 
@@ -44,31 +45,66 @@ def _binary_search_gene_locations(gene_locations, start, end):
     return None
 
 
+def _normalize_strand(strand: str | None, default: str | None = None) -> str | None:
+    """Returns "+" or "-", or `default` if the strand is unknown (e.g. None or ".")."""
+    return strand if strand in ("+", "-") else default
+
+
+def _extend_gene_location(
+    existing: GeneLocation | None,
+    gene_id: str,
+    seq_id: str,
+    start: int,
+    end: int,
+    strand: str | None,
+) -> GeneLocation:
+    """Extends an inferred gene location by a feature's coordinates, creates it if missing."""
+    known_strand = _normalize_strand(strand)  # unknown e.g. for introns
+    if existing is None:
+        return GeneLocation(gene_id, seq_id, start, end, known_strand or "+")
+    return replace(
+        existing,
+        start=min(existing.start, start),
+        end=max(existing.end, end),
+        strand=known_strand or existing.strand,
+    )
+
+
 def _merge_gene_locations(explicit_gene_locations, inferred_gene_locations):
-    """Combine explicit and inferred gene locations into a single dictionary."""
-    combined_gene_locations = defaultdict(list)
-
-    # add explicit gene locations
-    for gene_id, gene_location in explicit_gene_locations.items():
-        combined_gene_locations[gene_location.seq_id].append(gene_location)
-
-    # add inferred gene locations, avoiding duplicates
-    for gene_id, gene_location in inferred_gene_locations.items():
-        if gene_id not in explicit_gene_locations:
-            seq_id = gene_location["seq_id"]
-            inferred = GeneLocation(
-                id=gene_id,
-                seq_id=seq_id,
-                start=gene_location["start"],
-                end=gene_location["end"],
-                strand=gene_location["strand"],
-            )
-            combined_gene_locations[seq_id].append(inferred)
-
-    # sort the gene locations by start position for each sequence ID
-    for seq_id in combined_gene_locations:
-        combined_gene_locations[seq_id] = sorted(
-            combined_gene_locations[seq_id], key=lambda g: g.start
+    """Merges per-sequence gene locations (seq ID -> gene ID -> location), explicit ones win, sorted by start."""
+    return {
+        seq_id: sorted(
+            {
+                **inferred_gene_locations.get(seq_id, {}),
+                **explicit_gene_locations.get(seq_id, {}),
+            }.values(),
+            key=lambda g: g.start,
         )
+        for seq_id in explicit_gene_locations.keys() | inferred_gene_locations.keys()
+    }
 
-    return combined_gene_locations
+
+def _lines_with_offsets(file):
+    """Yields (byte offset, undecoded line) for every line of a binary file."""
+    offset = 0
+    for line in file:
+        yield offset, line
+        offset += len(line)
+
+
+def _read_line_at(file, offset):
+    """Reads a line from a binary file at a given byte offset."""
+    file.seek(offset)
+    raw_line = file.readline()
+    return raw_line.decode("utf-8")
+
+
+def _read_line(file):
+    """Reads a line from a binary file at the current position."""
+    raw_line = file.readline()
+    return raw_line.decode("utf-8")
+
+def _is_wanted(gene_id, gene_list):
+    """Checks if a gene ID is in the provided gene list or if no list is provided."""
+    return gene_list is None or gene_id in gene_list
+

@@ -77,7 +77,7 @@ class GeneViewer:
         self,
         gtf_file_path: str,
         region_types: list[str] | None = None,
-        gene_id_attribute: str = "gene_id",
+        gene_id_attribute: str | None = None,
     ):
         from gene_viewer.loader.regions_loader import RegionsLoaderGTF
 
@@ -86,6 +86,21 @@ class GeneViewer:
 
         return self.add_regions_loader(
             RegionsLoaderGTF(gtf_file_path, region_types, gene_id_attribute)
+        )
+
+    def load_regions_GFF3(
+        self,
+        gff3_file_path: str,
+        region_types: list[str] | None = None,
+        gene_id_attribute: str | None = None,
+    ):
+        from gene_viewer.loader.regions_loader import RegionsLoaderGFF3
+
+        if region_types is None:
+            region_types = ["intron", "exon"]
+
+        return self.add_regions_loader(
+            RegionsLoaderGFF3(gff3_file_path, gene_id_attribute, region_types)
         )
 
     def load_regions_ODTFasta(
@@ -100,6 +115,18 @@ class GeneViewer:
             RegionsLoaderODTFasta(odt_fasta_file_path, region_types)
         )
 
+    def load_regions_Genbank(
+        self, genbank_file_path: str, region_types: list[str] | None = None
+    ):
+        from gene_viewer.loader.regions_loader import RegionsLoaderGenbank
+
+        if region_types is None:
+            region_types = ["intron", "exon"]
+
+        return self.add_regions_loader(
+            RegionsLoaderGenbank(genbank_file_path, region_types)
+        )
+
     # Sequences Loaders
 
     def add_sequences_loader(self, sequences_loader: SequencesLoader):
@@ -111,6 +138,13 @@ class GeneViewer:
         from gene_viewer.loader.sequences_loader import SequencesLoaderFasta
 
         return self.add_sequences_loader(SequencesLoaderFasta(fasta_file_path))
+
+    def load_sequences_Genbank(self, genbank_file_path: str, region_types: list[str] | None = None):
+        from gene_viewer.loader.sequences_loader import SequencesLoaderGenbank
+
+        return self.add_sequences_loader(
+            SequencesLoaderGenbank(genbank_file_path, region_types)
+        )
 
     def load_sequences_ODTFasta(
         self, odt_fasta_file_path: str, region_types: list[str] | None = None
@@ -158,6 +192,28 @@ class GeneViewer:
         return self.add_track_loader(
             TrackLoaderGTF(
                 gtf_file_path,
+                feature_types,
+                opacity_from_score,
+                max_score,
+                gene_id_attribute,
+            ),
+            track_name,
+        )
+
+    def load_track_GFF3(
+        self,
+        gff3_file_path: str,
+        track_name: str,
+        feature_types: list[str] | None = None,
+        opacity_from_score: bool = False,
+        max_score: float = 1000.0,
+        gene_id_attribute: str = "ID",
+    ):
+        from gene_viewer.loader.track_loader import TrackLoaderGFF3
+
+        return self.add_track_loader(
+            TrackLoaderGFF3(
+                gff3_file_path,
                 feature_types,
                 opacity_from_score,
                 max_score,

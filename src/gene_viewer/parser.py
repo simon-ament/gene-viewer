@@ -89,11 +89,6 @@ def _split_feature_line(line: bytes, format_name: str) -> list[bytes]:
     return fields
 
 
-def _decode_optional(field: bytes) -> str | None:
-    """Decodes a GTF or GFF3 column, where "." means the value is missing."""
-    return None if field == b"." else field.decode()
-
-
 def _get_GTF_attribute_bytes(attributes: bytes, key: bytes) -> bytes | None:
     """Like `_get_GTF_attribute`, for an undecoded attribute column."""
     key_pattern = key + b' "'
@@ -137,8 +132,8 @@ def _parse_BED_line(line: str) -> dict:
         "chromStart": int(fields[1]),
         "chromEnd": int(fields[2]),
         "name": fields[3] if len(fields) > 3 else None,
-        "score": float(fields[4]) if len(fields) > 4 else None,
-        "strand": fields[5] if len(fields) > 5 else None,
+        "score": float(fields[4]) if len(fields) > 4 and fields[4] != "." else None,
+        "strand": fields[5] if len(fields) > 5 and fields[5] != "." else None,
         "thickStart": int(fields[6]) if len(fields) > 6 else None,
         "thickEnd": int(fields[7]) if len(fields) > 7 else None,
         "itemRgb": fields[8] if len(fields) > 8 else None,
@@ -193,7 +188,7 @@ def _parse_ODT_fasta_coordinate(entry: str) -> tuple[str, int, int, str]:
 
 
 def _parse_genbank_features(file_path: str):
-    """Return a generator that yields features, sequences, and sequence IDs (genes only) from a GenBank file."""
+    """Return a generator that yields features, sequences (genes only), and sequence IDs from a Genbank file."""
     with open(file_path, "r") as handle:
         for record in SeqIO.parse(handle, "genbank"):
             for feature in record.features:

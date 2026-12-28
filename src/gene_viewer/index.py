@@ -3,9 +3,13 @@ from array import array
 from collections import defaultdict
 from pysam import FastaFile
 
-from gene_viewer.helpers import _binary_search_gene_locations, _merge_gene_locations
+from gene_viewer.helpers import (
+    _binary_search_gene_locations,
+    _extend_gene_location,
+    _normalize_strand,
+    _merge_gene_locations, _lines_with_offsets, _read_line_at, _is_wanted,
+)
 from gene_viewer.parser import (
-    _decode_optional,
     _get_GFF3_attribute_bytes,
     _get_GTF_attribute_bytes,
     _parse_BED_line,
@@ -154,10 +158,12 @@ class BEDFileIndex(FileIndex):
 
 # key: gene ID, return: list of features
 class GTFFileIndex(GeneAwareFileIndex):
+    DEFAULT_GENE_ID_ATTRIBUTE = "gene_id"
+
     def __init__(
         self,
         file_path,
-        gene_id_attribute: str,
+        gene_id_attribute: str | None = None,
         feature_types: list[str] | None = None,
         gene_list: set[str] | None = None,
         collect_gene_locations: bool = False,
@@ -167,13 +173,14 @@ class GTFFileIndex(GeneAwareFileIndex):
         self._feature_types = (
             None if feature_types is None else {t.encode() for t in feature_types}
         )
-        self._gene_id_attribute = gene_id_attribute
+        self._gene_id_attribute = gene_id_attribute or self.DEFAULT_GENE_ID_ATTRIBUTE
 
     def _build_index(self):
         index = {}
         gene_id_attribute = self._gene_id_attribute.encode()
-        inferred_gene_locations = {}
-        explicit_gene_locations = {}
+        # seq ID -> gene ID -> location
+        inferred_gene_locations = defaultdict(dict)
+        explicit_gene_locations = defaultdict(dict)
         for offset, line in _lines_with_offsets(self._file):
             if line.startswith((b"#", b"track", b"browser")):
                 continue
@@ -182,7 +189,7 @@ class GTFFileIndex(GeneAwareFileIndex):
             if not raw_gene_id:
                 continue
             gene_id = raw_gene_id.decode()
-            if self._gene_list is not None and gene_id not in self._gene_list:
+            if not _is_wanted(gene_id, self._gene_list):
                 continue
 
             # filtered features are left out of the index, but still locate their gene
@@ -197,33 +204,22 @@ class GTFFileIndex(GeneAwareFileIndex):
             seq_id = fields[0].decode()
             start = int(fields[3])  # 1-based start position
             end = int(fields[4])
-            strand = _decode_optional(fields[6])
+            strand = fields[6].decode()
 
             if fields[2] == b"gene":
-                explicit_gene_locations[gene_id] = GeneLocation(
+                explicit_gene_locations[seq_id][gene_id] = GeneLocation(
                     id=gene_id,
                     seq_id=seq_id,
                     start=start,
                     end=end,
-                    strand=strand,
+                    strand=_normalize_strand(strand, "+"),
                 )
                 continue
 
             # non-gene feature, use to infer gene locations (newest will override older ones)
-            gene_location = inferred_gene_locations.setdefault(
-                gene_id,
-                {
-                    "seq_id": seq_id,
-                    "start": start,
-                    "end": end,
-                    "strand": strand or "+",  # could be intron without a strand
-                },
+            inferred_gene_locations[seq_id][gene_id] = _extend_gene_location(
+                inferred_gene_locations[seq_id].get(gene_id), gene_id, seq_id, start, end, strand
             )
-            gene_location["seq_id"] = seq_id
-            gene_location["start"] = min(gene_location["start"], start)
-            gene_location["end"] = max(gene_location["end"], end)
-            if strand is not None:
-                gene_location["strand"] = strand
 
         if self._collect_gene_locations:
             self._gene_locations = _merge_gene_locations(
@@ -259,8 +255,9 @@ class ODTFastaFileIndex(GeneAwareFileIndex):
 
     def _build_index(self):
         index = {}
-        inferred_gene_locations = {}
-        explicit_gene_locations = {}
+        # seq ID -> gene ID -> location
+        inferred_gene_locations = defaultdict(dict)
+        explicit_gene_locations = defaultdict(dict)
         for offset, line in _lines_with_offsets(self._file):
             if not line.startswith(b">"):
                 continue  # sequence lines are not needed for the index
@@ -268,9 +265,7 @@ class ODTFastaFileIndex(GeneAwareFileIndex):
                 line.decode().strip()
             )
             gene_id = region_name.lstrip(">")
-            if not gene_id or (
-                self._gene_list is not None and gene_id not in self._gene_list
-            ):
+            if not gene_id or not _is_wanted(gene_id, self._gene_list):
                 continue
 
             # filtered regions are left out of the index, but still locate their gene
@@ -289,32 +284,19 @@ class ODTFastaFileIndex(GeneAwareFileIndex):
             strand = coordinates["strand"][0]
 
             if region_type == "gene":
-                explicit_gene_locations[gene_id] = GeneLocation(
+                explicit_gene_locations[seq_id][gene_id] = GeneLocation(
                     id=gene_id,
                     seq_id=seq_id,
                     start=start,
                     end=end,
-                    strand=strand,
+                    strand=_normalize_strand(strand, "+"),
                 )
                 continue
 
             # non-gene feature, use to infer gene locations
-            gene_location = inferred_gene_locations.setdefault(
-                gene_id,
-                {
-                    "seq_id": seq_id,
-                    "start": start,
-                    "end": end,
-                    "strand": strand
-                    if strand not in (None, ".")
-                    else "+",  # could be intron without a strand
-                },
+            inferred_gene_locations[seq_id][gene_id] = _extend_gene_location(
+                inferred_gene_locations[seq_id].get(gene_id), gene_id, seq_id, start, end, strand
             )
-            gene_location["seq_id"] = seq_id
-            gene_location["start"] = min(gene_location["start"], start)
-            gene_location["end"] = max(gene_location["end"], end)
-            if strand not in (None, "."):
-                gene_location["strand"] = strand
 
         if self._collect_gene_locations:
             self._gene_locations = _merge_gene_locations(
@@ -334,7 +316,7 @@ class ODTFastaFileIndex(GeneAwareFileIndex):
             header = line.strip()
             sequence_lines = []
             while True:
-                line = _read_line(self._file)
+                line = _read_line_at(self._file, self._file.tell())
                 if not line or line.startswith(">"):
                     break
                 sequence_lines.append(line.strip())
@@ -346,15 +328,26 @@ class ODTFastaFileIndex(GeneAwareFileIndex):
 class GFF3FileIndex(GeneAwareFileIndex):
     # feature types that are the root of a gene's feature hierarchy
     GENE_TYPES = {"gene", "ncRNA_gene", "pseudogene"}
+    DEFAULT_GENE_ID_ATTRIBUTE = "gene"
+
+    def __init__(
+        self,
+        file_path,
+        gene_id_attribute: str | None = None,
+        feature_types: list[str] | None = None,
+        gene_list: set[str] | None = None,
+        collect_gene_locations: bool = False,
+    ):
+        super().__init__(file_path, gene_list, collect_gene_locations)
+        self._feature_types = set(feature_types) if feature_types is not None else None
+        self._gene_id_attribute = gene_id_attribute or self.DEFAULT_GENE_ID_ATTRIBUTE
 
     def _build_index(self):
-        def _is_wanted(gene_id):
-            return self._gene_list is None or gene_id in self._gene_list
-
+        gene_id_attribute = self._gene_id_attribute.encode()
         # 1. Read the GFF3 file line by line, record offset, ID and parents
         records = []  # (offset, ID or None, parent IDs) per feature line
         parents_by_id = defaultdict(set)  # an ID may span several lines, e.g. CDS
-        gene_ids = set()
+        gene_ids_by_id = {}  # memoized gene IDs for each feature ID
         for offset, line in _lines_with_offsets(self._file):
             if line.startswith(b"##FASTA"):
                 break  # the rest of the file is sequence data
@@ -362,37 +355,42 @@ class GFF3FileIndex(GeneAwareFileIndex):
                 continue
 
             fields = _split_feature_line(line, "GFF3")
-            raw_id = _get_GFF3_attribute_bytes(fields[8], b"ID")
-            id = raw_id.decode() if raw_id is not None else None
+            type = fields[2].decode()
+            id = _get_GFF3_attribute_bytes(fields[8], b"ID")
+            id = id.decode() if id is not None else None
+            # name genes by the configured attribute, fall back to their ID
+            gene_id = _get_GFF3_attribute_bytes(fields[8], gene_id_attribute)
+            gene_id = gene_id.decode() if gene_id is not None else id
             parents = _get_GFF3_attribute_bytes(fields[8], b"Parent")
             parent_ids = parents.decode().split(",") if parents else []
-            records.append((offset, id, parent_ids))
+            records.append((offset, id, parent_ids, type))
 
             # features without an ID cannot be referenced, so they are leaves
             if id is None:
                 continue
             parents_by_id[id].update(parent_ids)
 
-            if fields[2].decode() in self.GENE_TYPES:
-                gene_ids.add(id)
-                if self._collect_gene_locations and _is_wanted(id):
-                    self._gene_locations[id].append(
+            if type in self.GENE_TYPES and gene_id is not None:
+                gene_ids_by_id[id] = {gene_id}
+                if self._collect_gene_locations and _is_wanted(gene_id, self._gene_list):
+                    seq_id = fields[0].decode()
+                    self._gene_locations[seq_id].append(
                         GeneLocation(
-                            id=id,
-                            seq_id=fields[0].decode(),
+                            id=gene_id,
+                            seq_id=seq_id,
                             start=int(fields[3]),
                             end=int(fields[4]),
-                            strand=_decode_optional(fields[6]),
+                            strand=_normalize_strand(fields[6].decode(), "+"),
                         )
                     )
 
-        # 2. Resolve every record to the genes above it, memoizing results per ID
-        gene_ids_by_id = {}
+        if self._collect_gene_locations:
+            for locations in self._gene_locations.values():
+                locations.sort(key=lambda g: g.start)  # BED lookup binary-searches by start
 
+        # 2. Resolve every record to the genes above it, memoizing results per ID
         def _find_gene_ids(id):
-            if id in gene_ids:
-                return {id}
-            if id not in gene_ids_by_id:
+            if not id in gene_ids_by_id:
                 gene_ids_by_id[id] = set()  # placeholder, breaks Parent cycles
                 gene_ids_by_id[id] = _find_gene_ids_of_parents(
                     parents_by_id.get(id, ())
@@ -403,13 +401,15 @@ class GFF3FileIndex(GeneAwareFileIndex):
             return set().union(*(_find_gene_ids(parent) for parent in parent_ids))
 
         index = defaultdict(list)
-        for offset, id, parent_ids in records:
+        for offset, id, parent_ids, type in records:
+            if self._feature_types is not None and type not in self._feature_types:
+                continue
             if id is None:
                 record_gene_ids = _find_gene_ids_of_parents(parent_ids)
             else:
                 record_gene_ids = _find_gene_ids(id)
             for gene_id in record_gene_ids:
-                if _is_wanted(gene_id):
+                if _is_wanted(gene_id, self._gene_list):
                     index[gene_id].append(offset)
 
         return dict(index)
@@ -430,39 +430,64 @@ class GFF3FileIndex(GeneAwareFileIndex):
 
 
 # key: gene ID, return: (sequence, list of features)
-class GenBankFileIndex(GeneAwareFileIndex):
+class GenbankFileIndex(GeneAwareFileIndex):
+    def __init__(
+        self,
+        file_path,
+        region_types: list[str] | None = None,
+        gene_list: set[str] | None = None,
+        collect_gene_locations: bool = False,
+    ):
+        super().__init__(file_path, gene_list, collect_gene_locations)
+        self._region_types = region_types
+
     def _build_index(self):
         index = {}
+        # seq ID -> gene ID -> location
+        inferred_gene_locations = defaultdict(dict)
+        explicit_gene_locations = defaultdict(dict)
 
         for feature, sequence, sequence_id in _parse_genbank_features(self._file_path):
             gene_id = feature.qualifiers.get("gene", [None])[0]
-            if not gene_id or (
-                self._gene_list is not None and gene_id not in self._gene_list
-            ):
+            if gene_id is None or not _is_wanted(gene_id, self._gene_list):
                 continue
             if gene_id not in index:
-                index[gene_id] = ([], None)  # (features, sequence)
-            index[gene_id][0].append(feature)  # append feature to the list of features
-            if sequence:
-                # TODO: use gene_locations to determine sequence boundaries and extract the correct sequence for the gene
-                index[gene_id] = (
-                    index[gene_id][0],
-                    sequence,
-                )  # set the sequence
+                index[gene_id] = (None, [])  # (sequence, features)
 
-            if feature.type == "gene" and self._collect_gene_locations:
-                start = int(feature.location.start) + 1  # convert to 1-based
-                end = int(feature.location.end)
-                strand = "+" if feature.location.strand == 1 else "-"
-                self._gene_locations[gene_id].append(
-                    GeneLocation(
-                        id=gene_id,
-                        seq_id=sequence_id,
-                        start=start,
-                        end=end,
-                        strand=strand,
-                    )
+            if sequence:
+                index[gene_id] = (
+                    sequence,
+                    index[gene_id][1],
+                )  # set the sequence
+            if self._region_types is None or feature.type in self._region_types:
+                index[gene_id][1].append(feature)  # append feature to the list of features
+
+            if not self._collect_gene_locations:
+                continue
+            
+            start = int(feature.location.start) + 1  # convert to 1-based
+            end = int(feature.location.end)
+            strand = {1: "+", -1: "-"}.get(feature.location.strand)
+
+            if feature.type == "gene":
+                explicit_gene_locations[sequence_id][gene_id] = GeneLocation(
+                    id=gene_id,
+                    seq_id=sequence_id,
+                    start=start,
+                    end=end,
+                    strand=_normalize_strand(strand, "+"),
                 )
+                continue
+            
+            # non-gene feature, use to infer gene locations
+            inferred_gene_locations[sequence_id][gene_id] = _extend_gene_location(
+                inferred_gene_locations[sequence_id].get(gene_id), gene_id, sequence_id, start, end, strand
+            )
+
+        if self._collect_gene_locations:
+            self._gene_locations = _merge_gene_locations(
+                explicit_gene_locations, inferred_gene_locations
+            )
 
         return index
 
@@ -470,26 +495,4 @@ class GenBankFileIndex(GeneAwareFileIndex):
         super().get(key)  # Ensure the index is built
         if key not in self._index:
             return default
-        features, sequence = self._index[key]
-        return features, sequence
-
-
-def _lines_with_offsets(file):
-    """Yields (byte offset, undecoded line) for every line of a binary file."""
-    offset = 0
-    for line in file:
-        yield offset, line
-        offset += len(line)
-
-
-def _read_line_at(file, offset):
-    """Reads a line from a binary file at a given byte offset."""
-    file.seek(offset)
-    raw_line = file.readline()
-    return raw_line.decode("utf-8")
-
-
-def _read_line(file):
-    """Reads a line from a binary file at the current position."""
-    raw_line = file.readline()
-    return raw_line.decode("utf-8")
+        return self._index[key]

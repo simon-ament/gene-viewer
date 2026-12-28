@@ -7,7 +7,7 @@ from conftest import GENE_A, GENE_B, GENE_C, SEQ_A, SEQ_B, SEQ_C
 from gene_viewer.index import (
     BEDFileIndex,
     FastaFileIndex,
-    GenBankFileIndex,
+    GenbankFileIndex,
     GFF3FileIndex,
     GTFFileIndex,
     ODTFastaFileIndex,
@@ -157,10 +157,10 @@ def test_odt_fasta_index_filters_region_types_but_keeps_gene_locations(
 
 
 def test_genbank_index_returns_features_and_sequences(fixture_path):
-    index = GenBankFileIndex(fixture_path("sequence.gb"), collect_gene_locations=True)
+    index = GenbankFileIndex(fixture_path("sequence.gb"), collect_gene_locations=True)
     assert sorted(index.keys()) == ["geneA", "geneB"]
 
-    features, sequence = index.get("geneA")
+    sequence, features = index.get("geneA")
     assert [f.type for f in features] == ["gene", "CDS"]
     assert sequence == SEQ_A
 
