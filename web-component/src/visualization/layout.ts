@@ -8,6 +8,7 @@ export const TRANSCRIPT_MARKER_WIDTH = 8;
 export const TRACK_HEIGHT = 15;
 export const MIN_PROBE_WIDTH = 2;
 const GAP = 50; // between probes and transcripts
+const BASE_HEIGHT = 15; // above transcripts when no probes are present
 const AXIS_HEIGHT = 20;
 
 export const PADDING_LEFT = 70;
@@ -25,7 +26,8 @@ export const createLayout = (
   scaleFactor: number,
 ) => {
   const probesHeight = parallelProbesets * PROBE_HEIGHT;
-  const transcriptsTop = probesHeight + parallelProbesets >= 1 ? GAP : 0;
+  const transcriptsTop =
+    probesHeight + (parallelProbesets >= 1 ? GAP : BASE_HEIGHT);
   const parallelTranscripts = Object.keys(gene.regions).length;
   const transcriptGrowFactor = clamp(2.5 - parallelTranscripts * 0.1, 1.3, 2);
   const tracksTop =

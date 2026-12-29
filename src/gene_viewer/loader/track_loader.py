@@ -1,4 +1,4 @@
-from gene_viewer.helpers import _hash_file
+from gene_viewer.helpers import _hash_file, _region_types_key
 from gene_viewer.index import BEDFileIndex, GTFFileIndex, GFF3FileIndex
 from gene_viewer.parser import _get_GTF_attribute, _get_GFF3_attribute
 from gene_viewer.types import GeneLocation
@@ -38,9 +38,10 @@ class TrackLoaderBED(TrackLoader):
     def _lazy_init(self):
         if not self._gene_locations:
             raise ValueError("Gene locations must be set before loading tracks.")
-        self._bed_file_index = BEDFileIndex(
+        index_key = f"{self._bed_file_path}_{self._opacity_from_score}_{self._max_score}"
+        self._bed_file_index = self._get_index(index_key, lambda: BEDFileIndex(
             self._bed_file_path, gene_locations=self._gene_locations
-        )
+        ))
 
     def rgb_to_hex(self, rgb_string: str) -> str:
         """Convert an RGB string to a hex color code."""
@@ -99,12 +100,13 @@ class TrackLoaderGTF(TrackLoader):
         gene_list = [
             gene.id for genes in self._gene_locations.values() for gene in genes
         ]
-        self._gtf_file_index = GTFFileIndex(
+        index_key = f"{self._gtf_file_path}_{self._gene_id_attribute}_{_region_types_key(self._feature_types)}"
+        self._gtf_file_index = self._get_index(index_key, lambda: GTFFileIndex(
             self._gtf_file_path,
             self._gene_id_attribute,
             feature_types=self._feature_types,  # filter features by type if specified
             gene_list=set(gene_list),
-        )
+        ))
 
     def load_gene(self, gene: GeneLocation):
         super().load_gene(gene)
@@ -156,12 +158,13 @@ class TrackLoaderGFF3(TrackLoader):
         gene_list = [
             gene.id for genes in self._gene_locations.values() for gene in genes
         ]
-        self._gff3_file_index = GFF3FileIndex(
+        index_key = f"{self._gff3_file_path}_{self._gene_id_attribute}_{_region_types_key(self._feature_types)}"
+        self._gff3_file_index = self._get_index(index_key, lambda: GFF3FileIndex(
             self._gff3_file_path,
             self._gene_id_attribute,
             feature_types=self._feature_types,  # filter features by type if specified
             gene_list=set(gene_list),
-        )
+        ))
 
     def load_gene(self, gene: GeneLocation):
         super().load_gene(gene)

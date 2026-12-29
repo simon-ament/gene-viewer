@@ -135,7 +135,7 @@ def test_plot_and_save_cannot_be_mixed(fixture_path, tmp_path):
         viewer.plot("geneA")
 
     viewer.reset()
-    assert viewer.state == "initialized"
+    assert viewer._state == "initialized"
 
 
 def test_clear_storage_removes_saved_data(fixture_path, tmp_path):

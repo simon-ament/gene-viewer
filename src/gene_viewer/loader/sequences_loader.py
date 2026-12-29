@@ -31,7 +31,8 @@ class SequencesLoaderFasta(SequencesLoader):
         return self._cache_id_str
 
     def _lazy_init(self):
-        self._fasta_file_index = FastaFileIndex(self._fasta_file_path)
+        index_key = f"{self._fasta_file_path}"
+        self._fasta_file_index = self._get_index(index_key, lambda: FastaFileIndex(self._fasta_file_path))
 
     def load_gene(self, gene: GeneLocation):
         super().load_gene(gene)
@@ -71,11 +72,12 @@ class SequencesLoaderODTFasta(SequencesLoader):
         gene_list = [
             gene.id for genes in self._gene_locations.values() for gene in genes
         ]
-        self._odt_fasta_file_index = ODTFastaFileIndex(
+        index_key = f"{self._odt_fasta_file_path}_{_region_types_key(self._region_types)}"
+        self._odt_fasta_file_index = self._get_index(index_key, lambda: ODTFastaFileIndex(
             self._odt_fasta_file_path,
             feature_types=self._region_types or None,  # [] keeps all types
             gene_list=set(gene_list),
-        )
+        ))
 
     def load_gene(self, gene: GeneLocation):
         super().load_gene(gene)
@@ -130,13 +132,14 @@ class SequencesLoaderGenbank(SequencesLoader):
     def _lazy_init(self):
         if not self._gene_locations:
             raise ValueError("Gene locations must be set before loading sequences.")
-        self._genbank_file_index = GenbankFileIndex(
+        index_key = f"{self._genbank_file_path}_{_region_types_key(self._region_types)}"
+        self._genbank_file_index = self._get_index(index_key, lambda: GenbankFileIndex(
             self._genbank_file_path,
             region_types=self._region_types,
             gene_list=set(
                 gene.id for genes in self._gene_locations.values() for gene in genes
             ),
-        )
+        ))
 
     def load_gene(self, gene: GeneLocation):
         super().load_gene(gene)

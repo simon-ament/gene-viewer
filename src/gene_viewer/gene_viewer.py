@@ -21,7 +21,7 @@ from gene_viewer.types import GeneLocation
 def require_state(*allowed_states):
     def decorator(func):
         def wrapper(self, *args, **kwargs):
-            if self.state not in allowed_states:
+            if self._state not in allowed_states:
                 raise ValueError(
                     "You are trying to plot and save from the same GeneViewer, which is not supported. Please reset the GeneViewer before calling this method or create a new one."
                 )
@@ -64,13 +64,15 @@ class GeneViewer:
             "probes": [self.probes_loader],
         }
 
-        self.state = "initialized"
+        self._indexes: dict = {}
+        self._state = "initialized"
 
     # Regions Loaders
 
     def add_regions_loader(self, regions_loader: RegionsLoader):
         """Adds a regions loader to the GeneViewer."""
         self.regions_loaders.append(regions_loader)
+        regions_loader.use_indexes(self._indexes)
         return self
 
     def load_regions_GTF(
@@ -132,6 +134,7 @@ class GeneViewer:
     def add_sequences_loader(self, sequences_loader: SequencesLoader):
         """Adds a sequences loader to the GeneViewer."""
         self.sequences_loaders.append(sequences_loader)
+        sequences_loader.use_indexes(self._indexes)
         return self
 
     def load_sequences_Fasta(self, fasta_file_path: str):
@@ -163,6 +166,7 @@ class GeneViewer:
     def add_track_loader(self, track_loader: TrackLoader, track_name: str):
         """Adds a track loader to the GeneViewer."""
         self.track_loaders[track_name].append(track_loader)
+        track_loader.use_indexes(self._indexes)
         return self
 
     def load_track_BED(
@@ -457,7 +461,7 @@ class GeneViewer:
             },
             viewer_dir / "_metadata.json",
         )
-        self.state = "saved"
+        self._state = "saved"
         return viewer_dir
 
     @require_state("initialized", "saved")
@@ -516,7 +520,7 @@ class GeneViewer:
             },
             viewer_dir / "_metadata.json",
         )
-        self.state = "saved"
+        self._state = "saved"
         return viewer_dir
 
     @require_state("initialized", "plotted")
@@ -609,7 +613,7 @@ class GeneViewer:
 </script>
 """
         display(HTML(html))
-        self.state = "plotted"
+        self._state = "plotted"
 
     def retention(self, dir: str, keep_period_days: int = 30):
         """Iterates through all visualization and cache directories and removes any files that have not been accessed in the last `keep_period_days` days."""
@@ -661,7 +665,8 @@ class GeneViewer:
         self.processors.clear()
         self.gene_list = gene_list
         self.genes_without_probes = genes_without_probes
-        self.state = "initialized"
+        self._state = "initialized"
+        self._indexes.clear()
 
     # Helpers
 

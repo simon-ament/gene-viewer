@@ -1,6 +1,9 @@
-from Bio import SeqIO
+import re
 from collections import defaultdict
-from typing import Any
+from dataclasses import dataclass, field
+from typing import Any, NamedTuple
+
+from Bio.SeqFeature import Location, SeqFeature
 
 # TODO: write parsers as generators
 
@@ -187,12 +190,168 @@ def _parse_ODT_fasta_coordinate(entry: str) -> tuple[str, int, int, str]:
     return chromosome, int(start), int(end), strand
 
 
-def _parse_genbank_features(file_path: str):
-    """Return a generator that yields features, sequences (genes only), and sequence IDs from a Genbank file."""
-    with open(file_path, "r") as handle:
-        for record in SeqIO.parse(handle, "genbank"):
-            for feature in record.features:
-                if feature.type == "gene":
-                    yield feature, str(feature.extract(record.seq)), record.id
-                else:
-                    yield feature, None, record.id
+# GenBank feature tables use fixed columns: keys start in column 6, values in column 22
+_GENBANK_KEY_COLUMN = 5
+_GENBANK_VALUE_COLUMN = 21
+_GENBANK_CONTINUATION = b" " * _GENBANK_VALUE_COLUMN
+# characters of a GenBank sequence line that are not bases
+_GENBANK_NON_BASES = b"0123456789 \t\r\n"
+
+
+class GenbankSequenceLayout(NamedTuple):
+    """Where a GenBank record's sequence lies in the file, so bases can be read by position."""
+
+    offset: int  # byte offset of the first sequence line
+    line_bases: int  # bases per full sequence line
+    line_bytes: int  # bytes per full sequence line, including position numbers and spaces
+
+
+@dataclass
+class GenbankFeatureScan:
+    """A feature as found by the scanner, with only what is needed to index it."""
+
+    offset: int  # byte offset of the feature's first line, to parse it later
+    type: str
+    location: str  # e.g. "complement(join(100..200,300..400))"
+    gene: str | None = None  # the /gene qualifier
+
+
+@dataclass
+class GenbankRecordScan:
+    """A record as found by the scanner."""
+
+    id: str
+    length: int
+    features: list[GenbankFeatureScan] = field(default_factory=list)
+    sequence_layout: GenbankSequenceLayout | None = None  # None if it has no sequence
+
+
+def _scan_genbank_records(data):
+    """Yields every record of a GenBank file, given as bytes-like `data` with readline().
+
+    Only the structure is scanned: feature details are parsed on demand by
+    `_parse_genbank_feature`, and sequence lines are skipped.
+    """
+    data.seek(0)
+    while line := data.readline():
+        if line.startswith(b"LOCUS"):
+            yield _scan_genbank_record(data, line)
+
+
+def _scan_genbank_record(data, locus_line: bytes) -> GenbankRecordScan:
+    """Scans one record, from after its LOCUS line to its closing // line."""
+    length = re.search(rb"(\d+) (?:bp|aa)", locus_line)
+    record = GenbankRecordScan(
+        id=locus_line.split()[1].decode(), length=int(length[1]) if length else 0
+    )
+    while (line := data.readline()) and not line.startswith(b"//"):
+        if line.startswith(b"VERSION") and len(line.split()) > 1:
+            record.id = line.split()[1].decode()  # accession.version, like Biopython
+        elif line.startswith(b"FEATURES"):
+            record.features = _scan_genbank_features(data)
+        elif line.startswith(b"ORIGIN"):
+            record.sequence_layout = _genbank_sequence_layout(data, data.tell(), record.length)
+            # skip the sequence lines, up to the record's // line (or the end of the file)
+            record_end = data.find(b"\n//", data.tell() - 1)
+            data.seek(record_end + 1 if record_end != -1 else len(data))
+    return record
+
+
+def _scan_genbank_features(data) -> list[GenbankFeatureScan]:
+    """Scans a FEATURES section, leaving `data` at the line after it."""
+    features = []
+    in_location = False  # a location may continue over several lines
+    while True:
+        offset = data.tell()
+        line = data.readline()
+        if not line.startswith(b" "):  # the next section, e.g. ORIGIN, or the end of the file
+            data.seek(offset)
+            return features
+
+        value = line[_GENBANK_VALUE_COLUMN:].strip()
+        if not line.startswith(_GENBANK_CONTINUATION):  # a key in column 6 starts a feature
+            key = line[_GENBANK_KEY_COLUMN:_GENBANK_VALUE_COLUMN].strip().decode()
+            features.append(GenbankFeatureScan(offset, key, value.decode()))
+            in_location = True
+        elif value.startswith(b"/"):
+            in_location = False
+            if value.startswith(b'/gene="'):
+                features[-1].gene = value[len(b'/gene="') :].rstrip(b'"').decode()
+        elif in_location:
+            features[-1].location += value.decode()
+
+
+def _genbank_sequence_layout(data, offset: int, length: int):
+    """Returns the layout of the sequence starting at `offset`, or None if it is empty."""
+    first_line = data[offset : data.find(b"\n", offset) + 1]
+    if length == 0 or not first_line or first_line.startswith(b"//"):
+        return None
+    layout = GenbankSequenceLayout(
+        offset,
+        line_bases=len(first_line.translate(None, _GENBANK_NON_BASES)),
+        line_bytes=len(first_line),
+    )
+
+    # positions are computed from equally long lines, so check the last line starts as expected
+    last_line_index = (length - 1) // layout.line_bases
+    last_line_start = offset + last_line_index * layout.line_bytes
+    last_line_number = data[last_line_start : last_line_start + layout.line_bytes].split()[:1]
+    if last_line_number != [str(last_line_index * layout.line_bases + 1).encode()]:
+        raise ValueError(
+            f"Unsupported GenBank sequence layout: sequence lines at byte {offset} differ in length."
+        )
+    return layout
+
+
+def _read_genbank_sequence(data, layout: GenbankSequenceLayout, start: int, end: int) -> str:
+    """Returns the forward-strand bases [start, end) (0-based) of a record's sequence."""
+    first_line = start // layout.line_bases
+    last_line = (end - 1) // layout.line_bases
+    lines = data[
+        layout.offset + first_line * layout.line_bytes : layout.offset
+        + (last_line + 1) * layout.line_bytes
+    ]
+    # a short last line lets the slice reach past the sequence, those bytes are cut off below
+    bases = lines.translate(None, _GENBANK_NON_BASES)
+    skip = start - first_line * layout.line_bases
+    return bases[skip : skip + end - start].decode().upper()
+
+
+def _parse_genbank_feature(data, offset: int) -> SeqFeature:
+    """Parses the feature starting at byte `offset` of a GenBank file."""
+    data.seek(offset)
+    first_line = data.readline().decode()
+    type = first_line[_GENBANK_KEY_COLUMN:_GENBANK_VALUE_COLUMN].strip()
+    lines = [first_line[_GENBANK_VALUE_COLUMN:].strip()]
+    while (line := data.readline()).startswith(_GENBANK_CONTINUATION):
+        lines.append(line.decode()[_GENBANK_VALUE_COLUMN:].strip())
+
+    # the location ends where the first qualifier starts
+    qualifiers_start = next(
+        (i for i, line in enumerate(lines) if line.startswith("/")), len(lines)
+    )
+    return SeqFeature(
+        location=Location.fromstring("".join(lines[:qualifiers_start])),
+        type=type,
+        qualifiers=_parse_genbank_qualifiers(lines[qualifiers_start:]),
+    )
+
+
+def _parse_genbank_qualifiers(lines: list[str]) -> dict[str, list[str]]:
+    """Parses qualifier lines into {key: [values]}, joining values that span several lines."""
+    texts = []  # one text per qualifier
+    for line in lines:
+        is_inside_quotes = bool(texts) and texts[-1].count('"') % 2 == 1
+        if line.startswith("/") and not is_inside_quotes:
+            texts.append(line)
+        else:  # protein sequences are wrapped without spaces, free text with spaces
+            separator = "" if texts[-1].startswith("/translation=") else " "
+            texts[-1] += separator + line
+
+    qualifiers = defaultdict(list)
+    for text in texts:
+        key, _, value = text[1:].partition("=")
+        if value.startswith('"'):
+            value = value[1:-1].replace('""', '"')  # quotes inside values are doubled
+        qualifiers[key].append(value)
+    return dict(qualifiers)

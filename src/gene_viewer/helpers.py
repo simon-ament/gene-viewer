@@ -1,7 +1,6 @@
 import hashlib
 import json
 from collections import defaultdict
-from dataclasses import replace
 
 from gene_viewer.types import GeneLocation
 
@@ -50,38 +49,39 @@ def _normalize_strand(strand: str | None, default: str | None = None) -> str | N
     return strand if strand in ("+", "-") else default
 
 
-def _extend_gene_location(
-    existing: GeneLocation | None,
-    gene_id: str,
-    seq_id: str,
-    start: int,
-    end: int,
-    strand: str | None,
-) -> GeneLocation:
-    """Extends an inferred gene location by a feature's coordinates, creates it if missing."""
+def _extend_inferred_bounds(
+    bounds: list | None, start: int, end: int, strand: str | None
+) -> list:
+    """Extends a gene's inferred [start, end, strand] by a feature, creates them if missing.
+
+    A mutable list is updated in place, as genes are inferred from many features.
+    """
     known_strand = _normalize_strand(strand)  # unknown e.g. for introns
-    if existing is None:
-        return GeneLocation(gene_id, seq_id, start, end, known_strand or "+")
-    return replace(
-        existing,
-        start=min(existing.start, start),
-        end=max(existing.end, end),
-        strand=known_strand or existing.strand,
-    )
+    if bounds is None:
+        return [start, end, known_strand]
+    if start < bounds[0]:
+        bounds[0] = start
+    if end > bounds[1]:
+        bounds[1] = end
+    if known_strand is not None:
+        bounds[2] = known_strand
+    return bounds
 
 
-def _merge_gene_locations(explicit_gene_locations, inferred_gene_locations):
-    """Merges per-sequence gene locations (seq ID -> gene ID -> location), explicit ones win, sorted by start."""
-    return {
-        seq_id: sorted(
-            {
-                **inferred_gene_locations.get(seq_id, {}),
-                **explicit_gene_locations.get(seq_id, {}),
-            }.values(),
-            key=lambda g: g.start,
-        )
-        for seq_id in explicit_gene_locations.keys() | inferred_gene_locations.keys()
-    }
+def _merge_gene_locations(explicit_gene_locations, inferred_bounds):
+    """Merges per-sequence gene locations, sorted by start.
+
+    `explicit_gene_locations` maps seq ID -> gene ID -> GeneLocation, `inferred_bounds`
+    seq ID -> gene ID -> [start, end, strand]; explicit locations win.
+    """
+    merged = {}
+    for seq_id in explicit_gene_locations.keys() | inferred_bounds.keys():
+        locations = dict(explicit_gene_locations.get(seq_id, {}))
+        for gene_id, (start, end, strand) in inferred_bounds.get(seq_id, {}).items():
+            if gene_id not in locations:
+                locations[gene_id] = GeneLocation(gene_id, seq_id, start, end, strand or "+")
+        merged[seq_id] = sorted(locations.values(), key=lambda g: g.start)
+    return merged
 
 
 def _lines_with_offsets(file):

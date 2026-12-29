@@ -49,13 +49,14 @@ class RegionsLoaderGTF(RegionsLoader):
         return self._cache_id_str
 
     def _lazy_init(self):
-        self._gtf_file_index = GTFFileIndex(
+        index_key = f"{self._gtf_file_path}_{self._gene_id_attribute}_{_region_types_key(self._region_types)}"
+        self._gtf_file_index = self._get_index(index_key, lambda: GTFFileIndex(
             self._gtf_file_path,
             gene_id_attribute=self._gene_id_attribute,
             feature_types=self._region_types or None,  # [] keeps all types
             gene_list=self._gene_list,
             collect_gene_locations=True,
-        )
+        ))
 
     def load_gene(self, gene: GeneLocation):
         super().load_gene(gene)
@@ -101,12 +102,13 @@ class RegionsLoaderODTFasta(RegionsLoader):
         return self._cache_id_str
 
     def _lazy_init(self):
-        self._odt_fasta_file_index = ODTFastaFileIndex(
+        index_key = f"{self._odt_fasta_file_path}_{_region_types_key(self._region_types)}"
+        self._odt_fasta_file_index = self._get_index(index_key, lambda: ODTFastaFileIndex(
             self._odt_fasta_file_path,
             feature_types=self._region_types or None,  # [] keeps all types
             gene_list=self._gene_list,
             collect_gene_locations=True,
-        )
+        ))
 
     def load_gene(self, gene: GeneLocation):
         super().load_gene(gene)
@@ -158,12 +160,12 @@ class RegionsLoaderGenbank(RegionsLoader):
         return self._cache_id_str
 
     def _lazy_init(self):
-        # region types filter the emitted regions, so the index keeps every feature
-        self._genbank_file_index = GenbankFileIndex(
+        index_key = f"{self._genbank_file_path}_{_region_types_key(self._region_types)}"
+        self._genbank_file_index = self._get_index(index_key, lambda: GenbankFileIndex(
             self._genbank_file_path,
             gene_list=self._gene_list,
             collect_gene_locations=True
-        )
+        ))
 
     def _is_wanted_type(self, region_type: str) -> bool:
         return self._region_types is None or region_type in self._region_types
@@ -283,13 +285,14 @@ class RegionsLoaderGFF3(RegionsLoader):
         return self._cache_id_str
 
     def _lazy_init(self):
-        self._gff3_file_index = GFF3FileIndex(
+        index_key = f"{self._gff3_file_path}_{self._gene_id_attribute}_{_region_types_key(self._region_types)}"
+        self._gff3_file_index = self._get_index(index_key, lambda: GFF3FileIndex(
             self._gff3_file_path,
             gene_id_attribute=self._gene_id_attribute,
             feature_types=self._region_types,
             gene_list=self._gene_list,
-            collect_gene_locations=True
-        )
+            collect_gene_locations=True # TODO: handle collect_gene_location in shared indexes
+        ))
 
     def load_gene(self, gene: GeneLocation):
         super().load_gene(gene)

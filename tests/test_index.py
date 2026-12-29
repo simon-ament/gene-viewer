@@ -163,6 +163,8 @@ def test_genbank_index_returns_features_and_sequences(fixture_path):
     sequence, features = index.get("geneA")
     assert [f.type for f in features] == ["gene", "CDS"]
     assert sequence == SEQ_A
+    # minus-strand genes return the forward strand too, like the FASTA index
+    assert index.get("geneB")[0] == SEQ_B
 
     locations = _flatten(index.gene_locations)
     for expected in (GENE_A, GENE_B):
